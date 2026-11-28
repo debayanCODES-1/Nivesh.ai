@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies
+        run: python -m pip install -e '.[dev]'
+      - name: Run Python tests
+        run: python -m pytest -q
+      - name: Check latency and fixture accuracy
+        run: make bench
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install web dependencies
+        run: npm ci --prefix apps/web
+      - name: Build and type-check web client
+        run: npm --prefix apps/web run build

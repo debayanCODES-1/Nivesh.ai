@@ -1,0 +1,8 @@
+{
+  "name": "voice_trades",
+  "short_name": "voice_trades",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#101820",
+  "theme_color": "#101820"
+}

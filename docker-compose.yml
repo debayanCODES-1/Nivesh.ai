@@ -1,0 +1,55 @@
+services:
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      TRADING_MODE: paper
+      DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
+      DHAN_INSTRUMENT_MASTER_PATH: ${DHAN_INSTRUMENT_MASTER_PATH:-}
+      DHAN_CLIENT_ID: ${DHAN_CLIENT_ID:-}
+      DHAN_ACCESS_TOKEN: ${DHAN_ACCESS_TOKEN:-}
+      DHAN_ENABLE_MARKET_FEED: ${DHAN_ENABLE_MARKET_FEED:-false}
+      DHAN_FEED_INSTRUMENTS: ${DHAN_FEED_INSTRUMENTS:-}
+      AUDIT_LOG_PATH: /var/lib/voice-trades/audit.jsonl
+    volumes:
+      - audit-data:/var/lib/voice-trades
+    depends_on:
+      - postgres
+      - redis
+    ports:
+      - "8000:8000"
+
+  web:
+    build:
+      context: apps/web
+      dockerfile: Dockerfile
+    depends_on:
+      - server
+    ports:
+      - "8080:80"
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: voice_trades
+      POSTGRES_USER: voice_trades
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U voice_trades -d voice_trades"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+
+volumes:
+  audit-data:
+  postgres-data:
+  redis-data:

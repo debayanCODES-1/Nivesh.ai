@@ -1,0 +1,66 @@
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #e8eef1;
+  background: #101820;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; }
+button, input { font: inherit; }
+button { cursor: pointer; border: 0; border-radius: 9px; padding: 11px 15px; font-weight: 750; }
+button:disabled { opacity: .48; cursor: not-allowed; }
+main { max-width: 1480px; margin: auto; padding: 28px clamp(16px, 3vw, 44px) 60px; }
+.topbar, .stream-controls, .section-title, .card-heading, .actions, .card-stats, .stream-state { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.topbar { margin-bottom: 20px; }
+h1, h2, h3, p { margin-top: 0; }
+h1 { margin-bottom: 0; font-size: clamp(24px, 4vw, 34px); }
+h2 { font-size: 17px; margin: 0; }
+h3 { margin: 0 0 6px; font-size: 20px; }
+.eyebrow, .section-title span, .stream-state, .card-heading span, .card-stats { color: #91a4af; font-size: 12px; }
+.mode-pill { border: 1px solid #469479; border-radius: 99px; padding: 8px 12px; color: #80dfb2; font-size: 12px; font-weight: 800; }
+.disclaimer { color: #f0c779; background: #342d1e; border: 1px solid #66522a; border-radius: 10px; padding: 12px 14px; }
+.stream-panel, .order-card, .transcript-list, .metrics { background: #182630; border: 1px solid #2a3a43; border-radius: 14px; }
+.stream-panel { padding: 16px; margin-bottom: 22px; }
+.stream-panel label, .fields label { display: grid; gap: 7px; color: #9fb0b9; font-size: 12px; }
+.stream-controls { justify-content: flex-start; margin: 8px 0 11px; }
+.stream-controls input { flex: 1; min-width: 180px; }
+input { background: #101a21; color: #edf2f4; border: 1px solid #354953; border-radius: 8px; padding: 10px 11px; min-width: 0; }
+input:focus { outline: 2px solid #38b890; border-color: transparent; }
+.stream-controls button { background: #277e68; color: white; }
+.stream-controls .quiet-danger { background: transparent; border: 1px solid #a34a4a; color: #ff9a9a; }
+.stream-controls .danger, .reject { background: #a6323d; color: white; }
+.stream-state { justify-content: flex-start; }
+.dot { width: 8px; height: 8px; background: #74838a; border-radius: 50%; }
+.dot.running { background: #3fd39c; box-shadow: 0 0 12px #3fd39c; }
+.layout { display: grid; grid-template-columns: minmax(0, .9fr) minmax(380px, 1.1fr); gap: 22px; align-items: start; }
+.section-title { margin: 22px 0 12px; }
+.transcript-list { padding: 12px; min-height: 150px; max-height: 360px; overflow: auto; }
+.transcript { border-bottom: 1px solid #2b3b44; padding: 8px 4px; margin: 0; line-height: 1.45; }
+.transcript.matched { color: #b6f3d9; background: #1d3c36; border-radius: 6px; padding-left: 9px; }
+.transcript small { color: #97a8af; }
+.empty { color: #82939b; font-size: 13px; padding: 12px 2px; }
+.metrics { padding: 10px 14px; }
+.metrics div { display: flex; justify-content: space-between; padding: 8px 2px; border-bottom: 1px solid #2a3a43; font-size: 12px; text-transform: capitalize; }
+.metrics div:last-child { border-bottom: 0; }
+.metrics span { color: #91a4af; }
+.metrics b { color: #d3eee2; }
+.order-card { padding: 16px; margin-bottom: 14px; }
+.card-heading { align-items: flex-start; }
+.age { white-space: nowrap; color: #9fb0b9; font-size: 12px; }
+.age.stale { color: #ffbd70; font-weight: 800; }
+.validation { border-radius: 8px; padding: 9px 10px; margin: 14px 0; font-size: 12px; font-weight: 800; }
+.validation.ok { color: #8fe2b6; background: #1c3c32; }
+.validation.blocked { color: #ffb6a5; background: #412a2c; }
+.validation ul { font-weight: 500; margin: 6px 0 0; padding-left: 18px; }
+.fields { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; }
+.card-stats { flex-wrap: wrap; justify-content: flex-start; gap: 14px; margin: 13px 0; }
+blockquote { margin: 0; border-left: 2px solid #4ea887; padding: 5px 10px; color: #d2dfe3; font-size: 13px; line-height: 1.5; }
+.actions { margin-top: 15px; }
+.actions button { flex: 1; }
+.confirm { background: #39a97d; color: #081b14; }
+.reject { background: #593238; color: #ffc0c3; }
+.notice { background: #493924; color: #ffdc97; border-radius: 9px; padding: 12px; margin-bottom: 15px; }
+@media (max-width: 850px) { .layout { grid-template-columns: 1fr; } .stream-controls { flex-wrap: wrap; } .fields { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 460px) { main { padding: 18px 12px 40px; } .card-stats { display: grid; } .mode-pill { font-size: 10px; } }
