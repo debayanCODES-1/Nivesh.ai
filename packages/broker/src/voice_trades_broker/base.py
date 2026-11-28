@@ -98,6 +98,9 @@ class PaperBroker:
             self._orders[idempotency_key] = result
             return result
 
+    def list_orders(self) -> list[OrderResult]:
+        return list(self._orders.values())
+
     @staticmethod
     def _simulate(
         request: OrderRequest,

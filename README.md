@@ -61,9 +61,10 @@ storage.
 - `packages/broker`: explicit-confirmation paper broker and fail-closed
   DhanHQ v2 adapter.
 - `bench`: real-time PCM replay and 105 expected-output parser fixtures.
-- `docs`: design, compliance questions, and operational runbook.
-  See [integration notes](./docs/integrations.md) for verified provider
-  boundaries and external-service assumptions.
+- `docs`: platform design, compliance questions, operational runbook, and
+  [data-source/license register](./docs/data-source-register.md). See
+  [integration notes](./docs/integrations.md) for provider boundaries and
+  external-service assumptions.
 
 ## Safety and integration status
 

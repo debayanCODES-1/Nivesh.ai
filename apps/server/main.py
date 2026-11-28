@@ -1,11 +1,13 @@
 import asyncio
+import json
 import os
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field
 
 from voice_trades_broker import (
@@ -23,6 +25,7 @@ from .audio import YouTubeAudioSource
 from .config import Settings
 from .instrument_master import load_dhan_instrument_master
 from .pipeline import OrderCard, SignalPipeline
+from .terminal import DemoTerminal
 
 
 class TranscriptRequest(BaseModel):
@@ -50,6 +53,20 @@ class KillSwitchRequest(BaseModel):
     active: bool
     cancel_pending: bool = False
     user_id: str = Field(min_length=1, max_length=100)
+
+
+class WatchlistSymbolRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: str = Field(min_length=1, max_length=30, pattern=r"^[A-Za-z0-9._-]+$")
+
+
+class TerminalSettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    max_loss_per_trade: float | None = Field(default=None, gt=0, le=1_000_000)
+    max_loss_per_day: float | None = Field(default=None, gt=0, le=5_000_000)
+    max_lots_per_trade: int | None = Field(default=None, gt=0, le=100)
+    max_open_positions: int | None = Field(default=None, gt=0, le=100)
+    notifications_enabled: bool | None = None
 
 
 class AuditEvent(BaseModel):
@@ -124,8 +141,11 @@ async def lifespan(app: FastAPI):
         instruments=instruments,
         ltp_resolver=lambda instrument: app.state.ltp_cache.get(instrument.security_id),
     )
+    app.state.instruments = instruments
+    app.state.terminal = DemoTerminal()
     app.state.cards = {}
     app.state.queues = {}
+    app.state.queue_topics = {}
     app.state.paper = PaperBroker()
     app.state.confirmations = {}
     app.state.stream_task = None
@@ -135,6 +155,7 @@ async def lifespan(app: FastAPI):
     app.state.audit = AuditWriter(settings.audit_log_path)
     await app.state.audit.start()
     app.state.market_feed_task = None
+    app.state.market_feed_status = "connecting" if settings.dhan_feed_enabled else "demo"
     if settings.dhan_feed_enabled:
         feed = DhanMarketFeed(
             settings.dhan_client_id or "",
@@ -159,8 +180,21 @@ app = FastAPI(
 
 
 async def broadcast(payload: dict) -> None:
+    event_type = payload.get("type")
+    topic = {
+        "signal": "voice",
+        "transcript": "voice",
+        "stream_status": "voice",
+        "quote": "market",
+        "market_tick": "market",
+        "market_feed_status": "market",
+        "kill_switch": "trading",
+    }.get(event_type, "system")
     stale = []
     for queue, websocket in list(app.state.queues.items()):
+        subscriptions = getattr(app.state, "queue_topics", {}).get(queue, {"all"})
+        if "all" not in subscriptions and topic not in subscriptions:
+            continue
         try:
             queue.put_nowait(payload)
         except asyncio.QueueFull:
@@ -220,6 +254,153 @@ async def health() -> dict:
 @app.get("/api/metrics")
 async def metrics() -> dict:
     return app.state.pipeline.metrics.snapshot()
+
+
+@app.get("/api/terminal/health")
+async def terminal_health() -> dict:
+    return {
+        "trading_mode": app.state.settings.trading_mode,
+        "market_data": app.state.market_feed_status,
+        "market_feed_enabled": app.state.settings.dhan_feed_enabled,
+        "instrument_master_loaded": bool(app.state.instruments),
+        "persistence": "in_memory_demo",
+        "live_orders_enabled": False,
+    }
+
+
+@app.get("/api/terminal/overview")
+async def terminal_overview() -> dict:
+    return {
+        "market": app.state.terminal.market_overview(),
+        "portfolio": app.state.terminal.portfolio(),
+        "watchlist": app.state.terminal.watchlist(),
+        "orders": [
+            order.model_dump(mode="json")
+            for order in app.state.paper.list_orders()
+        ],
+        "signals": [
+            card.model_dump(mode="json")
+            for card in list(app.state.cards.values())[-5:][::-1]
+        ],
+        "notifications": app.state.terminal.notifications(),
+    }
+
+
+@app.get("/api/terminal/markets")
+async def terminal_markets() -> dict:
+    return app.state.terminal.market_overview()
+
+
+@app.get("/api/terminal/candles")
+async def terminal_candles(
+    symbol: str = Query(default="NIFTY 50", min_length=1, max_length=30),
+    limit: int = Query(default=72, ge=10, le=500),
+) -> dict:
+    try:
+        return {
+            "symbol": symbol.strip().upper(),
+            "interval": "5m",
+            "source": "DEMO",
+            "simulated": True,
+            "candles": app.state.terminal.candles(symbol, limit),
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/terminal/portfolio")
+async def terminal_portfolio() -> dict:
+    return app.state.terminal.portfolio()
+
+
+@app.get("/api/terminal/orders")
+async def terminal_orders() -> list[dict]:
+    return [
+        order.model_dump(mode="json")
+        for order in app.state.paper.list_orders()
+    ]
+
+
+@app.get("/api/terminal/watchlist")
+async def terminal_watchlist() -> list[dict]:
+    return app.state.terminal.watchlist()
+
+
+@app.post("/api/terminal/watchlist", status_code=201)
+async def add_watchlist_symbol(request: WatchlistSymbolRequest) -> list[dict]:
+    try:
+        master_symbols = {item.underlying for item in app.state.instruments}
+        return app.state.terminal.add_watchlist_symbol(
+            request.symbol, additional_symbols=master_symbols
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.delete("/api/terminal/watchlist/{symbol}")
+async def remove_watchlist_symbol(symbol: str) -> list[dict]:
+    return app.state.terminal.remove_watchlist_symbol(symbol)
+
+
+@app.get("/api/terminal/settings")
+async def terminal_settings() -> dict:
+    return app.state.terminal.settings()
+
+
+@app.patch("/api/terminal/settings")
+async def update_terminal_settings(request: TerminalSettingsUpdate) -> dict:
+    updates = request.model_dump(exclude_unset=True, exclude_none=True)
+    if not updates:
+        raise HTTPException(status_code=422, detail="Provide at least one setting to update.")
+    current = app.state.terminal.settings()
+    resulting_trade_limit = updates.get("max_loss_per_trade", current["max_loss_per_trade"])
+    resulting_day_limit = updates.get("max_loss_per_day", current["max_loss_per_day"])
+    if resulting_trade_limit > resulting_day_limit:
+        raise HTTPException(
+            status_code=422,
+            detail="Per-trade loss limit cannot exceed the daily loss limit.",
+        )
+    return app.state.terminal.update_settings(updates)
+
+
+@app.get("/api/terminal/notifications")
+async def terminal_notifications() -> list[dict]:
+    return app.state.terminal.notifications()
+
+
+@app.get("/api/terminal/instruments")
+async def search_terminal_instruments(
+    q: str = Query(default="", max_length=64),
+) -> dict:
+    query = q.strip().upper()
+    if app.state.instruments:
+        matches = [
+            instrument.model_dump(mode="json")
+            for instrument in app.state.instruments
+            if query in instrument.underlying
+        ][:100]
+        return {"source": "DHAN_INSTRUMENT_MASTER", "instruments": matches}
+    return {
+        "source": "DEMO",
+        "instruments": app.state.terminal.instruments(query),
+    }
+
+
+@app.get("/api/terminal/quotes/{security_id}")
+async def terminal_quote(security_id: str) -> dict:
+    tick = app.state.ltp_cache.get_tick(security_id, max_age_seconds=3)
+    if tick is None:
+        raise HTTPException(
+            status_code=503,
+            detail="No fresh Dhan market-feed quote is available for this security.",
+        )
+    return {
+        "security_id": tick.security_id,
+        "exchange_segment": tick.exchange_segment,
+        "ltp": tick.ltp,
+        "source": "DHAN_MARKET_FEED",
+        "age_ms": round((time.monotonic() - tick.received_monotonic) * 1000, 1),
+    }
 
 
 @app.get("/api/signals")
@@ -388,7 +569,17 @@ async def _run_market_feed(
 ) -> None:
     try:
         async for tick in feed.stream(instruments):
+            app.state.market_feed_status = "connected"
             app.state.paper.update_ltp(tick.security_id, tick.ltp)
+            await broadcast({
+                "type": "quote",
+                "quote": {
+                    "security_id": tick.security_id,
+                    "exchange_segment": tick.exchange_segment,
+                    "ltp": tick.ltp,
+                    "source": "DHAN_MARKET_FEED",
+                },
+            })
             for card in app.state.cards.values():
                 instrument = card.validation.instrument
                 if instrument and instrument.security_id == tick.security_id:
@@ -405,6 +596,7 @@ async def _run_market_feed(
     except asyncio.CancelledError:
         raise
     except Exception as exc:
+        app.state.market_feed_status = "error"
         app.state.audit.record(AuditEvent(
             event_id=str(uuid4()),
             event_type="market_feed_error",
@@ -443,10 +635,57 @@ async def signal_websocket(websocket: WebSocket) -> None:
     await websocket.accept()
     queue: asyncio.Queue[dict] = asyncio.Queue(maxsize=100)
     app.state.queues[queue] = websocket
-    try:
+    app.state.queue_topics[queue] = {"all"}
+
+    async def send_events() -> None:
         while True:
             await websocket.send_json(await queue.get())
+
+    allowed_topics = {
+        "market", "orders", "positions", "notifications", "voice",
+        "trading", "system",
+    }
+    sender = asyncio.create_task(send_events())
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            try:
+                message = json.loads(raw)
+            except json.JSONDecodeError:
+                await queue.put({"type": "error", "message": "WebSocket message must be JSON."})
+                continue
+            if not isinstance(message, dict):
+                await queue.put({"type": "error", "message": "WebSocket message must be an object."})
+                continue
+            if message.get("type") == "subscribe":
+                requested = message.get("topics")
+                if not isinstance(requested, list) or not all(
+                    isinstance(topic, str) for topic in requested
+                ):
+                    await queue.put({
+                        "type": "error",
+                        "message": "Subscribe topics must be a list of topic names.",
+                    })
+                    continue
+                topics = set(requested)
+                if "all" in topics:
+                    topics = {"all"}
+                elif not topics.issubset(allowed_topics):
+                    await queue.put({
+                        "type": "error",
+                        "message": "Subscribe request contains an unsupported topic.",
+                    })
+                    continue
+                app.state.queue_topics[queue] = topics
+                await queue.put({"type": "subscribed", "topics": sorted(topics)})
+            elif message.get("type") == "ping":
+                await queue.put({"type": "pong"})
+            else:
+                await queue.put({"type": "error", "message": "Unsupported WebSocket command."})
     except WebSocketDisconnect:
         pass
     finally:
+        sender.cancel()
+        await asyncio.gather(sender, return_exceptions=True)
         app.state.queues.pop(queue, None)
+        app.state.queue_topics.pop(queue, None)

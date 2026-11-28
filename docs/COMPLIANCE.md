@@ -12,9 +12,24 @@ from qualified Indian securities counsel and the broker.
 - Could stream transcription, trade-signal formatting, or presentation of the
   signal be considered investment advice, a recommendation, or finfluencer
   activity under applicable rules?
+- Do user-configured screeners, technical indicators, option analytics, and
+  rule-triggered alerts remain outside research analyst/investment adviser
+  registration requirements, or do their presentation, defaults, marketing, or
+  personalization change that analysis?
+- What approvals and controls apply to third-party API order placement,
+  including basket orders, conditional orders, chart-originated orders, and
+  automated notification/alert workflows?
+- What market-data licenses or exchange/vendor permissions are required for
+  real-time and delayed quotes, depth, candles, option-chain data, derived
+  analytics, caching, multi-device display, alerts, exports, and screenshots?
+  Which user/account entitlements must be checked before displaying each field?
 - What consent is required from the livestream creator and participants, and
   what does the current YouTube Terms of Service permit for stream ingest,
   processing, storage, and display?
+- Which licenses and attribution terms apply to fundamentals, company
+  announcements, news, global cues, FII/DII data, and public holiday/session
+  calendars? Are derived datasets, notifications, and historical storage
+  covered?
 - What notices, lawful basis, retention periods, security controls, deletion
   procedures, and processor agreements are required under India's DPDP Act and
   other privacy laws for audio, transcripts, account identifiers, and audit
@@ -25,6 +40,9 @@ from qualified Indian securities counsel and the broker.
   apply to paper and live order workflows?
 - What incident-response, complaint, and error-correction obligations apply
   when a transcript is inaccurate or an order is rejected/partially filled?
+- What tax-reporting or record-retention limitations must be disclosed for
+  realized-P&L exports and journal/report features so they are not represented
+  as tax advice?
 
 ## Release gate
 

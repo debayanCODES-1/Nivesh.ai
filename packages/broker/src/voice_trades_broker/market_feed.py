@@ -39,10 +39,16 @@ class LtpCache:
         self._prices[tick.security_id] = tick
 
     def get(self, security_id: str, *, max_age_seconds: float = 3) -> float | None:
+        tick = self.get_tick(security_id, max_age_seconds=max_age_seconds)
+        return tick.ltp if tick else None
+
+    def get_tick(
+        self, security_id: str, *, max_age_seconds: float = 3
+    ) -> MarketTick | None:
         tick = self._prices.get(security_id)
         if tick is None or time.monotonic() - tick.received_monotonic > max_age_seconds:
             return None
-        return tick.ltp
+        return tick
 
 
 class DhanMarketFeed:

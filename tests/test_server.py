@@ -121,3 +121,95 @@ def test_websocket_fanout_reaches_50_concurrent_subscriber_queues():
         assert [queue.get_nowait() for queue in queues] == [payload] * 50
     finally:
         app.state.queues = previous or {}
+
+
+def test_terminal_api_uses_explicit_demo_fallback_and_updates_watchlist():
+    with TestClient(app) as client:
+        overview = client.get("/api/terminal/overview")
+        assert overview.status_code == 200
+        assert overview.json()["market"]["source"] == "DEMO"
+        assert overview.json()["market"]["simulated"] is True
+        assert overview.json()["portfolio"]["source"] == "DEMO"
+
+        added = client.post("/api/terminal/watchlist", json={"symbol": "SBIN"})
+        assert added.status_code == 201
+        assert "SBIN" in {item["symbol"] for item in added.json()}
+
+        rejected = client.post("/api/terminal/watchlist", json={"symbol": "NOTREAL"})
+        assert rejected.status_code == 422
+
+        removed = client.delete("/api/terminal/watchlist/SBIN")
+        assert "SBIN" not in {item["symbol"] for item in removed.json()}
+
+
+def test_terminal_settings_enforce_consistent_risk_limits():
+    with TestClient(app) as client:
+        null_update = client.patch(
+            "/api/terminal/settings",
+            json={"max_loss_per_trade": None},
+        )
+        assert null_update.status_code == 422
+
+        invalid = client.patch(
+            "/api/terminal/settings",
+            json={"max_loss_per_trade": 20_000},
+        )
+        assert invalid.status_code == 422
+
+        updated = client.patch(
+            "/api/terminal/settings",
+            json={"max_loss_per_trade": 2_500, "max_loss_per_day": 5_000},
+        )
+        assert updated.status_code == 200
+        assert updated.json()["max_loss_per_trade"] == 2_500
+        assert updated.json()["max_loss_per_day"] == 5_000
+
+
+def test_terminal_search_and_quote_endpoints_fail_closed_without_feed():
+    with TestClient(app) as client:
+        search = client.get("/api/terminal/instruments", params={"q": "INF"})
+        assert search.status_code == 200
+        assert search.json()["source"] == "DEMO"
+        assert search.json()["instruments"][0]["symbol"] == "INFY"
+
+        quote = client.get("/api/terminal/quotes/unknown-security")
+        assert quote.status_code == 503
+
+
+def test_terminal_exposes_synthetic_candles_and_fresh_configured_quotes():
+    with TestClient(app) as client:
+        candles = client.get(
+            "/api/terminal/candles",
+            params={"symbol": "NIFTY 50", "limit": 12},
+        )
+        assert candles.status_code == 200
+        assert candles.json()["source"] == "DEMO"
+        assert candles.json()["simulated"] is True
+        assert len(candles.json()["candles"]) == 12
+
+        app.state.ltp_cache.update(MarketTick(
+            exchange_segment="NSE_FNO",
+            security_id="security-1",
+            ltp=101.5,
+            received_monotonic=time.monotonic(),
+        ))
+        quote = client.get("/api/terminal/quotes/security-1")
+        assert quote.status_code == 200
+        assert quote.json()["source"] == "DHAN_MARKET_FEED"
+        assert quote.json()["ltp"] == 101.5
+
+
+def test_terminal_refuses_invalid_combined_risk_limit_update():
+    with TestClient(app) as client:
+        response = client.patch(
+            "/api/terminal/settings",
+            json={"max_loss_per_trade": 20_000, "max_loss_per_day": 10_000},
+        )
+        assert response.status_code == 422
+
+
+def test_websocket_accepts_topic_subscriptions():
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws") as websocket:
+            websocket.send_json({"type": "subscribe", "topics": ["market"]})
+            assert websocket.receive_json() == {"type": "subscribed", "topics": ["market"]}
