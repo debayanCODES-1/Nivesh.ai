@@ -10,6 +10,43 @@ The implemented live provider is Deepgram Nova-3 using the documented
 terms, and latency for Indian English/Hindi/Hinglish before production. A
 local Whisper fallback is not yet implemented.
 
+## Voice commands and assistant
+
+The Voice Console can use the browser's Web Speech recognition implementation
+for one-shot order transcription (`en-IN` or `hi-IN`). Browser vendors may
+process microphone audio according to their own terms. The final transcript is
+sent to the local `/api/transcripts` route and recorded in the existing audit
+path. Review the parsed fields and spoken readback before explicitly saying
+"confirm order"; any other response leaves the order unsubmitted. This remains
+paper-only, and the existing server still requires a fresh market quote for
+confirmation.
+
+The chat assistant is disabled by default. An OpenAI-compatible endpoint and
+model must be configured with `ASSISTANT_API_BASE_URL` and `ASSISTANT_MODEL`;
+an API key is optional for local providers and configured with
+`ASSISTANT_API_KEY`. `ASSISTANT_ALLOW_UNAUTHENTICATED` must also be explicitly
+set to `true` before the API accepts chat requests. This override is only for
+controlled environments: the application does not yet have authenticated
+sessions, so do not enable it on a publicly reachable deployment. External
+providers must use HTTPS. Only the user's message is sent—no account,
+portfolio, or market data is attached—and the model receives no order tools.
+The assistant is limited by its system prompt to product help, not investment
+recommendations. Do not send secrets or sensitive personal information.
+Provider output is still model-generated; keep this feature disabled until
+authenticated sessions and provider privacy, retention, and safety
+requirements are reviewed.
+
+## Market, derivatives, journal, and report demo APIs
+
+`/api/terminal/instruments/{symbol}` and `/api/terminal/derivatives` currently
+serve explicit synthetic fixtures. The derivatives payoff widget is a
+user-entered illustration that excludes lot multipliers, fees, and taxes; it
+does not suggest a position. `/api/terminal/journal` accepts user notes but
+stores them only in process memory. `/api/terminal/reports/summary` is derived
+from synthetic demo holdings. None of these responses represents licensed
+exchange or brokerage data, and journal entries are lost when the server
+restarts. Replace or disable these demo sources before production use.
+
 ## DhanHQ
 
 The adapter is based on the official

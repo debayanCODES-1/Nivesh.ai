@@ -51,6 +51,26 @@ Open `http://localhost:8080`. Postgres and Redis are provisioned for deployment
 work but the current application still uses in-memory hot state and JSONL audit
 storage.
 
+## Vercel frontend deployment
+
+The root `vercel.json` builds and serves the React/Vite frontend as a static
+site. The FastAPI backend is not deployed as a Vercel Function: it uses
+WebSockets and long-running stream tasks, so host it on a WebSocket-capable
+service separately. Configure these Vercel project environment variables for
+the frontend:
+
+- `VITE_API_BASE_URL`: the HTTPS origin of the FastAPI deployment, without a
+  path (for example, `https://api.example.com`).
+- `VITE_WS_URL`: optional explicit `wss://` endpoint. If omitted, the frontend
+  derives `/ws` from `VITE_API_BASE_URL`.
+
+Set `WEB_ALLOWED_ORIGINS` on the API deployment to the exact Vercel site
+origin(s), comma-separated. Use separate Production and Preview values as
+needed; wildcard origins are rejected. Only public URLs belong in `VITE_*`
+variables—never put API keys or other secrets in frontend build variables.
+Vercel Git integration can deploy the configured branch automatically after
+the repository is connected in the Vercel dashboard.
+
 ## Workspace map
 
 - `apps/server`: audio ingest, Deepgram streaming adapter, FastAPI/WebSocket

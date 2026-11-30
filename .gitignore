@@ -9,3 +9,4 @@ apps/web/dist/
 *.tsbuildinfo
 bench/generated/
 data/
+.vercel/

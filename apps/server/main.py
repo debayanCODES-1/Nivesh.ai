@@ -7,8 +7,10 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+import httpx
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from voice_trades_broker import (
     BrokerError,
@@ -22,7 +24,7 @@ from voice_trades_parser import ParsedSignal, SignalValidator
 
 from .asr import DeepgramStreamingProvider, TranscriptSegment
 from .audio import YouTubeAudioSource
-from .config import Settings
+from .config import Settings, web_allowed_origins_from_env
 from .instrument_master import load_dhan_instrument_master
 from .pipeline import OrderCard, SignalPipeline
 from .terminal import DemoTerminal
@@ -67,6 +69,25 @@ class TerminalSettingsUpdate(BaseModel):
     max_lots_per_trade: int | None = Field(default=None, gt=0, le=100)
     max_open_positions: int | None = Field(default=None, gt=0, le=100)
     notifications_enabled: bool | None = None
+
+
+class AssistantChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message: str = Field(min_length=1, max_length=2000)
+
+class JournalEntryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=120)
+    note: str = Field(min_length=1, max_length=2000)
+    tags: list[str] = Field(default_factory=list, max_length=8)
+
+    @field_validator("title", "note")
+    @classmethod
+    def reject_blank_content(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Content must not be blank.")
+        return normalized
 
 
 class AuditEvent(BaseModel):
@@ -177,6 +198,13 @@ app = FastAPI(
     description="Transcribes and structures stream speech; it does not generate trade recommendations.",
     lifespan=lifespan,
 )
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=list(web_allowed_origins_from_env()),
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 async def broadcast(payload: dict) -> None:
@@ -258,6 +286,17 @@ async def metrics() -> dict:
 
 @app.get("/api/terminal/health")
 async def terminal_health() -> dict:
+    assistant_configured = bool(
+        app.state.settings.assistant_api_base_url
+        and app.state.settings.assistant_model
+    )
+    assistant_enabled = (
+        assistant_configured
+        and app.state.settings.assistant_allow_unauthenticated
+    )
+    assistant_status = "provider_not_configured"
+    if assistant_configured:
+        assistant_status = "ready" if assistant_enabled else "auth_required"
     return {
         "trading_mode": app.state.settings.trading_mode,
         "market_data": app.state.market_feed_status,
@@ -265,6 +304,8 @@ async def terminal_health() -> dict:
         "instrument_master_loaded": bool(app.state.instruments),
         "persistence": "in_memory_demo",
         "live_orders_enabled": False,
+        "assistant_enabled": assistant_enabled,
+        "assistant_status": assistant_status,
     }
 
 
@@ -308,9 +349,35 @@ async def terminal_candles(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@app.get("/api/terminal/derivatives")
+async def terminal_derivatives(
+    underlying: str = Query(default="NIFTY", min_length=1, max_length=20),
+) -> dict:
+    try:
+        return app.state.terminal.option_chain(underlying)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @app.get("/api/terminal/portfolio")
 async def terminal_portfolio() -> dict:
     return app.state.terminal.portfolio()
+
+
+@app.get("/api/terminal/reports/summary")
+async def terminal_report_summary() -> dict:
+    portfolio = app.state.terminal.portfolio()
+    return {
+        "source": portfolio["source"],
+        "simulated": portfolio["simulated"],
+        "generated_at": portfolio["generated_at"],
+        "currency": portfolio["currency"],
+        "net_value": portfolio["net_value"],
+        "invested": portfolio["invested"],
+        "unrealized_pnl": portfolio["unrealized_pnl"],
+        "day_pnl": portfolio["day_pnl"],
+        "holdings": portfolio["holdings"],
+    }
 
 
 @app.get("/api/terminal/orders")
@@ -368,6 +435,103 @@ async def terminal_notifications() -> list[dict]:
     return app.state.terminal.notifications()
 
 
+@app.get("/api/terminal/journal")
+async def terminal_journal() -> dict:
+    return {
+        "source": "DEMO",
+        "simulated": True,
+        "persistent": False,
+        "entries": app.state.terminal.journal_entries(),
+    }
+
+
+@app.post("/api/terminal/journal", status_code=201)
+async def add_journal_entry(request: JournalEntryRequest) -> dict:
+    entry = app.state.terminal.add_journal_entry(
+        request.title,
+        request.note,
+        request.tags,
+    )
+    return {
+        "source": "DEMO",
+        "simulated": True,
+        "persistent": False,
+        "entry": entry,
+    }
+
+
+@app.post("/api/assistant/chat")
+async def assistant_chat(request: AssistantChatRequest) -> dict:
+    settings = app.state.settings
+    if not settings.assistant_api_base_url or not settings.assistant_model:
+        raise HTTPException(
+            status_code=503,
+            detail="AI assistant is unavailable until a provider is configured.",
+        )
+    if not settings.assistant_allow_unauthenticated:
+        raise HTTPException(
+            status_code=503,
+            detail="AI assistant is disabled until authenticated sessions are available.",
+        )
+    headers = {"Content-Type": "application/json"}
+    if settings.assistant_api_key:
+        headers["Authorization"] = f"Bearer {settings.assistant_api_key}"
+    endpoint = f"{settings.assistant_api_base_url.rstrip('/')}/chat/completions"
+    payload = {
+        "model": settings.assistant_model,
+        "temperature": 0.2,
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "You are Nivesh's product-help assistant. Explain only how the "
+                    "application works and general interface concepts. Do not give "
+                    "investment, buy/sell, timing, price, quantity, or strategy "
+                    "recommendations. Do not execute or submit orders. A user-directed "
+                    "order must go through the separate Voice Console, deterministic "
+                    "validation, exact readback, and explicit user confirmation. You "
+                    "cannot see account, portfolio, or market data. If asked for "
+                    "financial advice, state this limitation and offer product help."
+                ),
+            },
+            {"role": "user", "content": request.message},
+        ],
+    }
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            response = await client.post(endpoint, headers=headers, json=payload)
+            response.raise_for_status()
+    except httpx.TimeoutException as exc:
+        raise HTTPException(status_code=504, detail="AI assistant provider timed out.") from exc
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="AI assistant provider returned an error.",
+        ) from exc
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="AI assistant provider could not be reached.",
+        ) from exc
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="AI assistant provider returned an invalid response.",
+        ) from exc
+    choices = data.get("choices") if isinstance(data, dict) else None
+    first_choice = choices[0] if isinstance(choices, list) and choices else None
+    message = first_choice.get("message") if isinstance(first_choice, dict) else None
+    answer = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(answer, str) or not answer.strip() or len(answer) > 4000:
+        raise HTTPException(
+            status_code=502,
+            detail="AI assistant provider returned an invalid response.",
+        )
+    return {"answer": answer.strip(), "scope": "product_help"}
+
+
 @app.get("/api/terminal/instruments")
 async def search_terminal_instruments(
     q: str = Query(default="", max_length=64),
@@ -384,6 +548,14 @@ async def search_terminal_instruments(
         "source": "DEMO",
         "instruments": app.state.terminal.instruments(query),
     }
+
+
+@app.get("/api/terminal/instruments/{symbol}")
+async def terminal_instrument_detail(symbol: str) -> dict:
+    instrument = app.state.terminal.instrument_detail(symbol)
+    if instrument is None:
+        raise HTTPException(status_code=404, detail="Instrument is not available in the demo data set.")
+    return instrument
 
 
 @app.get("/api/terminal/quotes/{security_id}")

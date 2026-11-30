@@ -1,5 +1,6 @@
 from copy import deepcopy
 from datetime import datetime, timezone
+from uuid import uuid4
 
 
 _DEMO_MARKETS = [
@@ -40,6 +41,7 @@ class DemoTerminal:
             "allowed_underlyings": ["NIFTY", "BANKNIFTY", "FINNIFTY"],
             "notifications_enabled": True,
         }
+        self._journal_entries: list[dict] = []
 
     @staticmethod
     def _market_rows() -> list[dict]:
@@ -107,6 +109,63 @@ class DemoTerminal:
             row for row in self._security_rows()
             if not normalized or normalized in row["symbol"] or normalized in row["name"].upper()
         ]
+
+    def instrument_detail(self, symbol: str) -> dict | None:
+        normalized = symbol.strip().upper()
+        row = next(
+            (
+                item for item in self._security_rows() + self._market_rows()
+                if item["symbol"].upper() == normalized
+            ),
+            None,
+        )
+        if row is None:
+            return None
+        return {
+            "symbol": row["symbol"],
+            "name": row.get("name", row["symbol"]),
+            "last": row["last"],
+            "change_pct": row["change_pct"],
+            "sector": row.get("sector", row.get("kind", "Index")),
+            "source": "DEMO",
+            "simulated": True,
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+    def option_chain(self, underlying: str) -> dict:
+        normalized = underlying.strip().upper()
+        fixtures = {
+            "NIFTY": (26100, 25),
+            "BANKNIFTY": (59400, 100),
+            "FINNIFTY": (27500, 50),
+        }
+        if normalized not in fixtures:
+            raise ValueError("No synthetic option-chain fixture exists for this underlying.")
+        center, step = fixtures[normalized]
+        rows = []
+        for offset, call_price, put_price in (
+            (-2, 410.0, 90.0),
+            (-1, 295.0, 160.0),
+            (0, 198.0, 245.0),
+            (1, 125.0, 355.0),
+            (2, 72.0, 485.0),
+        ):
+            rows.append({
+                "strike": center + offset * step,
+                "call_ltp": call_price,
+                "call_oi": 124_000 + (offset + 2) * 17_500,
+                "call_iv": round(14.2 + abs(offset) * 0.7, 1),
+                "put_ltp": put_price,
+                "put_oi": 108_000 + (2 - offset) * 14_000,
+                "put_iv": round(15.1 + abs(offset) * 0.8, 1),
+            })
+        return {
+            "underlying": normalized,
+            "source": "DEMO",
+            "simulated": True,
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "rows": rows,
+        }
 
     def candles(self, symbol: str, limit: int = 72) -> list[dict]:
         normalized = symbol.strip().upper()
@@ -179,3 +238,17 @@ class DemoTerminal:
                 "read": False,
             },
         ]
+
+    def journal_entries(self) -> list[dict]:
+        return deepcopy(self._journal_entries)
+
+    def add_journal_entry(self, title: str, note: str, tags: list[str]) -> dict:
+        entry = {
+            "id": str(uuid4()),
+            "title": title.strip(),
+            "note": note.strip(),
+            "tags": [tag.strip() for tag in tags if tag.strip()],
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        self._journal_entries.insert(0, entry)
+        return deepcopy(entry)

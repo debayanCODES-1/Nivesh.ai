@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import VoiceConsole from "./VoiceConsole";
+import { apiRequestUrl, websocketEndpoint } from "./api";
 
 type MarketIndex = {
   symbol: string;
@@ -15,6 +16,50 @@ type Security = {
   last: number | null;
   change_pct: number | null;
   sector: string;
+};
+
+type InstrumentDetail = Security & {
+  source: string;
+  simulated: boolean;
+  generated_at: string;
+};
+
+type OptionChainRow = {
+  strike: number;
+  call_ltp: number;
+  call_oi: number;
+  call_iv: number;
+  put_ltp: number;
+  put_oi: number;
+  put_iv: number;
+};
+
+type OptionChain = {
+  underlying: string;
+  source: string;
+  simulated: boolean;
+  generated_at: string;
+  rows: OptionChainRow[];
+};
+
+type JournalEntry = {
+  id: string;
+  title: string;
+  note: string;
+  tags: string[];
+  created_at: string;
+};
+
+type ReportSummary = {
+  source: string;
+  simulated: boolean;
+  generated_at: string;
+  currency: string;
+  net_value: number;
+  invested: number;
+  unrealized_pnl: number;
+  day_pnl: number;
+  holdings: Holding[];
 };
 
 type Holding = {
@@ -92,6 +137,8 @@ type TerminalHealth = {
   instrument_master_loaded: boolean;
   persistence: string;
   live_orders_enabled: boolean;
+  assistant_enabled: boolean;
+  assistant_status: "ready" | "auth_required" | "provider_not_configured";
 };
 
 type SearchInstrument = {
@@ -104,25 +151,39 @@ type SearchInstrument = {
 type PageKey =
   | "overview"
   | "markets"
+  | "explore"
+  | "instrument"
+  | "derivatives"
   | "watchlist"
   | "charts"
   | "orders"
   | "portfolio"
+  | "journal"
+  | "reports"
   | "voice"
   | "alerts"
+  | "help"
   | "settings";
 
 type PageItem = { key: PageKey; label: string; mark: string };
+type ThemePreference = "system" | "dark" | "light";
+type AssistantMessage = { id: string; role: "user" | "assistant"; text: string };
 
 const navigation: PageItem[] = [
   { key: "overview", label: "Overview", mark: "OV" },
   { key: "markets", label: "Markets", mark: "MK" },
+  { key: "explore", label: "Explore", mark: "EX" },
+  { key: "instrument", label: "Instrument", mark: "IN" },
+  { key: "derivatives", label: "Derivatives", mark: "DV" },
   { key: "watchlist", label: "Watchlists", mark: "WL" },
   { key: "charts", label: "Charts", mark: "CH" },
   { key: "orders", label: "Orders", mark: "OR" },
   { key: "portfolio", label: "Portfolio", mark: "PF" },
+  { key: "journal", label: "Journal", mark: "JN" },
+  { key: "reports", label: "Reports", mark: "RP" },
   { key: "voice", label: "Voice console", mark: "VC" },
   { key: "alerts", label: "Alerts", mark: "AL" },
+  { key: "help", label: "Help & legal", mark: "HL" },
   { key: "settings", label: "Settings", mark: "ST" },
 ];
 
@@ -132,9 +193,39 @@ const inr = new Intl.NumberFormat("en-IN", {
   maximumFractionDigits: 2,
 });
 const number = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
+const themeStorageKey = "nivesh.theme";
+
+function initialThemePreference(): ThemePreference {
+  try {
+    const saved = window.localStorage.getItem(themeStorageKey);
+    return saved === "dark" || saved === "light" ? saved : "system";
+  } catch {
+    return "system";
+  }
+}
+
+function localAssistantReply(message: string, assistantStatus: TerminalHealth["assistant_status"] | undefined): string {
+  const query = message.toLowerCase();
+  if (query.includes("voice") || query.includes("speak") || query.includes("trade")) {
+    return "Voice Console is a separate page in the left navigation. It creates editable signal drafts; every paper order still needs your explicit confirmation.";
+  }
+  if (query.includes("paper") || query.includes("live")) {
+    return "This workspace is paper-only. No live brokerage orders can be placed here, and displayed portfolio and market fixtures are labeled as simulated.";
+  }
+  if (query.includes("chart") || query.includes("market")) {
+    return "Charts and market snapshots in this demo use synthetic fixtures unless a source is explicitly identified. Check the source and freshness labels before relying on a value.";
+  }
+  if (query.includes("risk") || query.includes("setting")) {
+    return "Risk limits are available on the Settings page. In this demo they are held in server memory and reset when the server restarts.";
+  }
+  if (assistantStatus === "auth_required") {
+    return "AI chat is disabled until authenticated sessions are implemented. No message was sent to an AI provider.";
+  }
+  return "The AI assistant provider is not configured in this environment, so I can only answer basic product-help questions here. I can't provide buy/sell recommendations.";
+}
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
+  const response = await fetch(apiRequestUrl(path), {
     ...init,
     headers: { "Content-Type": "application/json", ...init?.headers },
   });
@@ -163,7 +254,38 @@ function PriceChange({ value }: { value: number }) {
 
 function App() {
   const [activePage, setActivePage] = useState<PageKey>("overview");
+  const [themePreference, setThemePreference] = useState<ThemePreference>(initialThemePreference);
+  const [systemTheme, setSystemTheme] = useState<"dark" | "light">(
+    () => window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark",
+  );
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantDraft, setAssistantDraft] = useState("");
+  const [assistantSending, setAssistantSending] = useState(false);
+  const assistantInputRef = useRef<HTMLInputElement>(null);
+  const [assistantMessages, setAssistantMessages] = useState<AssistantMessage[]>([
+    {
+      id: "welcome",
+      role: "assistant",
+      text: "Hi! I can help with Nivesh product questions. Voice orders belong in the separate Voice Console and always require your explicit confirmation.",
+    },
+  ]);
   const [overview, setOverview] = useState<TerminalOverview | null>(null);
+  const [instrumentDetail, setInstrumentDetail] = useState<InstrumentDetail | null>(null);
+  const [instrumentLoading, setInstrumentLoading] = useState(false);
+  const [optionChain, setOptionChain] = useState<OptionChain | null>(null);
+  const [optionChainLoading, setOptionChainLoading] = useState(false);
+  const [optionUnderlying, setOptionUnderlying] = useState("NIFTY");
+  const [payoffType, setPayoffType] = useState<"call" | "put">("call");
+  const [payoffStrike, setPayoffStrike] = useState("26100");
+  const [payoffPremium, setPayoffPremium] = useState("198");
+  const [payoffUnits, setPayoffUnits] = useState("1");
+  const [payoffScenario, setPayoffScenario] = useState("26300");
+  const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([]);
+  const [journalTitle, setJournalTitle] = useState("");
+  const [journalNote, setJournalNote] = useState("");
+  const [journalTags, setJournalTags] = useState("");
+  const [journalSaving, setJournalSaving] = useState(false);
+  const [reportSummary, setReportSummary] = useState<ReportSummary | null>(null);
   const [health, setHealth] = useState<TerminalHealth | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -174,12 +296,58 @@ function App() {
   const [searchError, setSearchError] = useState("");
   const [watchlistInput, setWatchlistInput] = useState("");
   const [selectedSymbol, setSelectedSymbol] = useState("NIFTY 50");
+  const [exploreSector, setExploreSector] = useState("all");
+  const [exploreDirection, setExploreDirection] = useState("all");
+  const [minimumChange, setMinimumChange] = useState("0");
   const [candles, setCandles] = useState<Candle[]>([]);
   const [chartSource, setChartSource] = useState("DEMO");
+  const [showMovingAverage, setShowMovingAverage] = useState(true);
   const [settingsDraft, setSettingsDraft] = useState<TerminalSettings | null>(null);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [settingsSaved, setSettingsSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  const resolvedTheme = themePreference === "system" ? systemTheme : themePreference;
+  const exploredSecurities = useMemo(() => {
+    const parsedMinimum = Number(minimumChange);
+    const minimum = Number.isFinite(parsedMinimum) ? Math.max(parsedMinimum, 0) : 0;
+    return (overview?.market.movers ?? []).filter((security) => {
+      const directionMatches = exploreDirection === "all"
+        || (exploreDirection === "up" && (security.change_pct ?? 0) > 0)
+        || (exploreDirection === "down" && (security.change_pct ?? 0) < 0);
+      return directionMatches
+        && (exploreSector === "all" || security.sector === exploreSector)
+        && Math.abs(security.change_pct ?? 0) >= (Number.isFinite(minimum) ? minimum : 0);
+    });
+  }, [exploreDirection, exploreSector, minimumChange, overview]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(themeStorageKey, themePreference);
+    } catch {
+      setError("Theme preference could not be saved in this browser.");
+    }
+    if (themePreference !== "system") return;
+    const preference = window.matchMedia("(prefers-color-scheme: light)");
+    const updateTheme = () => setSystemTheme(preference.matches ? "light" : "dark");
+    updateTheme();
+    preference.addEventListener("change", updateTheme);
+    return () => preference.removeEventListener("change", updateTheme);
+  }, [themePreference]);
+
+  useEffect(() => {
+    const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    themeColor?.setAttribute("content", resolvedTheme === "light" ? "#f3f5fc" : "#0b0e11");
+  }, [resolvedTheme]);
+
+  useEffect(() => {
+    if (!assistantOpen) return;
+    assistantInputRef.current?.focus();
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setAssistantOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [assistantOpen]);
 
   const refresh = useCallback(async () => {
     try {
@@ -217,8 +385,12 @@ function App() {
 
     const connect = () => {
       if (closed) return;
-      const scheme = location.protocol === "https:" ? "wss" : "ws";
-      socket = new WebSocket(`${scheme}://${location.host}/ws`);
+      const endpoint = websocketEndpoint();
+      if (!endpoint) {
+        setSocketState("backend not configured");
+        return;
+      }
+      socket = new WebSocket(endpoint);
       socket.onopen = () => {
         retries = 0;
         setSocketState("connected");
@@ -306,6 +478,62 @@ function App() {
       });
   }, [activePage, selectedSymbol]);
 
+  useEffect(() => {
+    if (activePage !== "instrument") return;
+    let cancelled = false;
+    setInstrumentDetail(null);
+    setInstrumentLoading(true);
+    void api<InstrumentDetail>(`/api/terminal/instruments/${encodeURIComponent(selectedSymbol)}`)
+      .then((result) => {
+        if (!cancelled) setInstrumentDetail(result);
+      })
+      .catch((issue: unknown) => {
+        if (!cancelled) {
+          setInstrumentDetail(null);
+          setError(issue instanceof Error ? issue.message : "Could not load instrument details.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setInstrumentLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [activePage, selectedSymbol]);
+
+  useEffect(() => {
+    if (activePage !== "derivatives") return;
+    let cancelled = false;
+    setOptionChain(null);
+    setOptionChainLoading(true);
+    void api<OptionChain>(`/api/terminal/derivatives?underlying=${encodeURIComponent(optionUnderlying)}`)
+      .then((result) => {
+        if (!cancelled) setOptionChain(result);
+      })
+      .catch((issue: unknown) => {
+        if (!cancelled) {
+          setOptionChain(null);
+          setError(issue instanceof Error ? issue.message : "Could not load the option-chain fixture.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setOptionChainLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [activePage, optionUnderlying]);
+
+  useEffect(() => {
+    if (activePage !== "journal") return;
+    void api<{ entries: JournalEntry[] }>("/api/terminal/journal")
+      .then((result) => setJournalEntries(result.entries))
+      .catch((issue: unknown) => setError(issue instanceof Error ? issue.message : "Could not load journal entries."));
+  }, [activePage]);
+
+  useEffect(() => {
+    if (activePage !== "reports") return;
+    void api<ReportSummary>("/api/terminal/reports/summary")
+      .then(setReportSummary)
+      .catch((issue: unknown) => setError(issue instanceof Error ? issue.message : "Could not load report summary."));
+  }, [activePage]);
+
   const heading = useMemo(
     () => navigation.find((item) => item.key === activePage)?.label ?? "Overview",
     [activePage],
@@ -369,6 +597,30 @@ function App() {
     }
   };
 
+  const saveJournalEntry = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setJournalSaving(true);
+    setError("");
+    try {
+      const result = await api<{ entry: JournalEntry }>("/api/terminal/journal", {
+        method: "POST",
+        body: JSON.stringify({
+          title: journalTitle,
+          note: journalNote,
+          tags: journalTags.split(",").map((tag) => tag.trim()).filter(Boolean),
+        }),
+      });
+      setJournalEntries((current) => [result.entry, ...current]);
+      setJournalTitle("");
+      setJournalNote("");
+      setJournalTags("");
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : "Could not save journal entry.");
+    } finally {
+      setJournalSaving(false);
+    }
+  };
+
   const updateSettingsDraft = <K extends keyof TerminalSettings>(
     key: K,
     value: TerminalSettings[K],
@@ -383,7 +635,47 @@ function App() {
     setSelectedSymbol(symbol);
     setSearch("");
     setSearchResults([]);
-    setActivePage("charts");
+    setActivePage("instrument");
+  };
+
+  const submitAssistantMessage = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const message = assistantDraft.trim();
+    if (!message || assistantSending) return;
+    const now = Date.now();
+    setAssistantMessages((current) => [...current, { id: `${now}-user`, role: "user", text: message }]);
+    setAssistantDraft("");
+    if (!health?.assistant_enabled) {
+      setAssistantMessages((current) => [
+        ...current,
+        { id: `${now}-assistant`, role: "assistant", text: localAssistantReply(message, health?.assistant_status) },
+      ]);
+      return;
+    }
+    setAssistantSending(true);
+    try {
+      const result = await api<{ answer: string }>("/api/assistant/chat", {
+        method: "POST",
+        body: JSON.stringify({ message }),
+      });
+      setAssistantMessages((current) => [
+        ...current,
+        { id: `${now}-assistant`, role: "assistant", text: result.answer },
+      ]);
+    } catch (issue) {
+      setAssistantMessages((current) => [
+        ...current,
+        {
+          id: `${now}-assistant-error`,
+          role: "assistant",
+          text: issue instanceof Error
+            ? `Assistant request failed: ${issue.message}`
+            : "Assistant request failed.",
+        },
+      ]);
+    } finally {
+      setAssistantSending(false);
+    }
   };
 
   const renderOverview = () => {
@@ -481,6 +773,220 @@ function App() {
     </>
   );
 
+  const renderExplore = () => (
+    <section className="panel">
+      <PanelHeading title="Rule-based market screener" action={<span className="data-chip">SIMULATED DATA</span>} />
+      <p className="panel-description">Filter the available demo movers using transparent rules. This is not a forecast or investment recommendation.</p>
+      <div className="screener-controls">
+        <label>Sector
+          <select value={exploreSector} onChange={(event) => setExploreSector(event.target.value)}>
+            <option value="all">All sectors</option>
+            {[...new Set((overview?.market.movers ?? []).map((security) => security.sector))].sort().map((sector) => (
+              <option value={sector} key={sector}>{sector}</option>
+            ))}
+          </select>
+        </label>
+        <label>Move
+          <select value={exploreDirection} onChange={(event) => setExploreDirection(event.target.value)}>
+            <option value="all">Any direction</option>
+            <option value="up">Positive</option>
+            <option value="down">Negative</option>
+          </select>
+        </label>
+        <label>Minimum absolute change %
+          <input type="number" min="0" step="0.1" value={minimumChange} onChange={(event) => setMinimumChange(event.target.value)} />
+        </label>
+      </div>
+      <SecurityTable
+        rows={exploredSecurities}
+        onSelect={(symbol) => { setSelectedSymbol(symbol); setActivePage("instrument"); }}
+      />
+      <p className="panel-footnote">Source: synthetic demo snapshot. Results are descriptive only and do not imply a trade signal.</p>
+    </section>
+  );
+
+  const renderInstrument = () => (
+    <section className="panel instrument-detail">
+      {instrumentDetail ? (
+        <>
+          <PanelHeading
+            title={instrumentDetail.name}
+            action={<span className="data-chip">{instrumentDetail.source} · SIMULATED</span>}
+          />
+          <div className="instrument-quote">
+            <strong>{money(instrumentDetail.last)}</strong>
+            {instrumentDetail.change_pct == null
+              ? <span className="muted-caption">Change unavailable</span>
+              : <PriceChange value={instrumentDetail.change_pct} />}
+          </div>
+          <dl className="instrument-facts">
+            <div><dt>Symbol</dt><dd>{instrumentDetail.symbol}</dd></div>
+            <div><dt>Sector / type</dt><dd>{instrumentDetail.sector}</dd></div>
+            <div><dt>Data source</dt><dd>{instrumentDetail.source} · synthetic</dd></div>
+            <div><dt>Snapshot time</dt><dd>{new Date(instrumentDetail.generated_at).toLocaleString()}</dd></div>
+          </dl>
+          <div className="instrument-actions">
+            <button className="primary-button" onClick={() => setActivePage("charts")}>Open chart</button>
+            <button
+              className="secondary-button"
+              onClick={() => void addWatchlistSymbol(instrumentDetail.symbol)}
+              disabled={busy || instrumentDetail.sector === "INDEX" || instrumentDetail.sector === "VOLATILITY"}
+            >
+              {instrumentDetail.sector === "INDEX" || instrumentDetail.sector === "VOLATILITY" ? "Index view only" : "Add to watchlist"}
+            </button>
+          </div>
+          <p className="panel-footnote">Licensed fundamentals, news, corporate actions, and live quotes are not connected in this demo.</p>
+        </>
+      ) : instrumentLoading ? (
+        <div className="loading-state"><span className="spinner" /> Loading instrument details…</div>
+      ) : (
+        <EmptyState title="Instrument details unavailable" detail="This instrument is not in the demo data set. No substitute or live value is shown." />
+      )}
+    </section>
+  );
+
+  const renderDerivatives = () => {
+    const strike = Number(payoffStrike);
+    const premium = Number(payoffPremium);
+    const units = Number(payoffUnits);
+    const scenario = Number(payoffScenario);
+    const validScenario = [strike, premium, units, scenario].every(Number.isFinite)
+      && strike > 0 && premium >= 0 && units > 0 && scenario >= 0;
+    const payoff = validScenario
+      ? ((payoffType === "call" ? Math.max(scenario - strike, 0) : Math.max(strike - scenario, 0)) - premium) * units
+      : null;
+    return (
+      <>
+        <section className="panel">
+          <PanelHeading
+            title={`${optionUnderlying} option chain`}
+            action={<span className="data-chip">SYNTHETIC FIXTURE</span>}
+          />
+          <p className="panel-description">Illustrative values only. This is not an exchange feed, trading signal, or recommendation.</p>
+          <label className="underlying-select">Underlying
+            <select value={optionUnderlying} onChange={(event) => setOptionUnderlying(event.target.value)}>
+              <option value="NIFTY">NIFTY</option>
+              <option value="BANKNIFTY">BANKNIFTY</option>
+              <option value="FINNIFTY">FINNIFTY</option>
+            </select>
+          </label>
+          {optionChainLoading ? <div className="loading-state"><span className="spinner" /> Loading demo chain…</div>
+            : optionChain ? (
+              <>
+                <div className="table-scroll"><table className="option-chain-table">
+                  <thead><tr><th colSpan={3}>CALL · DEMO</th><th>Strike</th><th colSpan={3}>PUT · DEMO</th></tr>
+                    <tr><th>LTP</th><th>OI</th><th>IV</th><th>Price</th><th>IV</th><th>OI</th><th>LTP</th></tr></thead>
+                  <tbody>{optionChain.rows.map((row) => (
+                    <tr key={row.strike}>
+                      <td>{money(row.call_ltp)}</td><td>{number.format(row.call_oi)}</td><td>{row.call_iv.toFixed(1)}%</td>
+                      <th>{number.format(row.strike)}</th>
+                      <td>{row.put_iv.toFixed(1)}%</td><td>{number.format(row.put_oi)}</td><td>{money(row.put_ltp)}</td>
+                    </tr>
+                  ))}</tbody>
+                </table></div>
+                <p className="panel-footnote">Source: {optionChain.source}; generated {new Date(optionChain.generated_at).toLocaleTimeString()}. Live option-chain data is unavailable.</p>
+              </>
+            ) : <EmptyState title="Demo option chain unavailable" detail="No synthetic chain is available for this underlying." />}
+        </section>
+        <section className="panel panel-spaced payoff-panel">
+          <PanelHeading title="User-defined hypothetical expiry payoff" action={<span className="muted-caption">Illustration only</span>} />
+          <p className="panel-description">Explore a payoff from values you enter. This calculator does not select or recommend a strategy and excludes fees, taxes, and lot multipliers.</p>
+          <div className="payoff-controls">
+            <label>Option type<select value={payoffType} onChange={(event) => setPayoffType(event.target.value === "put" ? "put" : "call")}><option value="call">Call</option><option value="put">Put</option></select></label>
+            <label>Strike<input type="number" min="0" value={payoffStrike} onChange={(event) => setPayoffStrike(event.target.value)} /></label>
+            <label>Premium per unit<input type="number" min="0" value={payoffPremium} onChange={(event) => setPayoffPremium(event.target.value)} /></label>
+            <label>Units<input type="number" min="1" value={payoffUnits} onChange={(event) => setPayoffUnits(event.target.value)} /></label>
+            <label>Expiry scenario<input type="number" min="0" value={payoffScenario} onChange={(event) => setPayoffScenario(event.target.value)} /></label>
+          </div>
+          <div className={`payoff-result ${payoff == null ? "" : payoff >= 0 ? "positive" : "negative"}`}>
+            <span>Hypothetical gross payoff</span><strong>{payoff == null ? "Enter valid values" : money(payoff)}</strong>
+          </div>
+        </section>
+      </>
+    );
+  };
+
+  const renderJournal = () => (
+    <>
+      <section className="panel journal-panel">
+        <PanelHeading title="Trade journal" action={<span className="data-chip">LOCAL DEMO</span>} />
+        <p className="panel-description">Add private reflections or notes. Demo entries live in server memory and reset when it restarts.</p>
+        <form className="journal-form" onSubmit={(event) => void saveJournalEntry(event)}>
+          <label>Entry title<input required maxLength={120} value={journalTitle} onChange={(event) => setJournalTitle(event.target.value)} placeholder="What would you like to remember?" /></label>
+          <label>Notes<textarea required maxLength={2000} rows={4} value={journalNote} onChange={(event) => setJournalNote(event.target.value)} placeholder="Record your own context or process notes." /></label>
+          <label>Tags<input value={journalTags} onChange={(event) => setJournalTags(event.target.value)} placeholder="e.g. review, paper-trade" /></label>
+          <button className="primary-button" disabled={journalSaving || !journalTitle.trim() || !journalNote.trim()}>
+            {journalSaving ? "Saving…" : "Save note"}
+          </button>
+        </form>
+      </section>
+      <section className="panel panel-spaced">
+        <PanelHeading title="Recent notes" action={<span className="muted-caption">{journalEntries.length} entries</span>} />
+        {journalEntries.length ? <div className="journal-list">
+          {journalEntries.map((entry) => (
+            <article className="journal-entry" key={entry.id}>
+              <div className="journal-entry-heading"><strong>{entry.title}</strong><time>{new Date(entry.created_at).toLocaleString()}</time></div>
+              <p>{entry.note}</p>
+              {entry.tags.length > 0 && <div className="journal-tags">{entry.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>}
+            </article>
+          ))}
+        </div> : <EmptyState title="No journal notes yet" detail="Your notes will appear here after you save them." />}
+      </section>
+    </>
+  );
+
+  const renderReports = () => reportSummary && (
+    <>
+      <div className="stat-grid">
+        <StatCard label="Demo portfolio value" value={money(reportSummary.net_value)} detail="Synthetic portfolio fixture" />
+        <StatCard label="Unrealized P&L" value={money(reportSummary.unrealized_pnl)} detail="Illustrative holdings only" tone={reportSummary.unrealized_pnl >= 0 ? "positive" : "negative"} />
+        <StatCard label="Day P&L" value={money(reportSummary.day_pnl)} detail="Synthetic session figure" tone={reportSummary.day_pnl >= 0 ? "positive" : "negative"} />
+        <StatCard label="Invested" value={money(reportSummary.invested)} detail="Synthetic cost basis" />
+      </div>
+      <section className="panel">
+        <PanelHeading title="Holding contribution" action={<span className="data-chip">{reportSummary.source} · SIMULATED</span>} />
+        <p className="panel-description">Bars show each sample holding's unrealized P&L relative to the largest absolute holding P&L. They are not a performance forecast.</p>
+        <div className="report-holdings">
+          {reportSummary.holdings.map((holding) => {
+            const maximum = Math.max(...reportSummary.holdings.map((item) => Math.abs(item.pnl)), 1);
+            return <div className="report-row" key={holding.symbol}>
+              <div><strong>{holding.symbol}</strong><span>{money(holding.pnl)}</span></div>
+              <div className="report-track" aria-label={`${holding.symbol} synthetic P&L`}>
+                <span className={holding.pnl >= 0 ? "positive-bar" : "negative-bar"} style={{ width: `${Math.max(Math.abs(holding.pnl) / maximum * 100, 4)}%` }} />
+              </div>
+            </div>;
+          })}
+        </div>
+        <p className="panel-footnote">Generated {new Date(reportSummary.generated_at).toLocaleString()}. This report is based only on synthetic demo holdings; there is no linked brokerage statement or realized-performance history.</p>
+      </section>
+    </>
+  );
+
+  const renderHelp = () => (
+    <div className="help-grid">
+      <section className="panel">
+        <PanelHeading title="Voice-first trading" />
+        <p>Use Voice Console to capture your own explicit order request. The app parses a draft, reads its details aloud, and waits for a separate spoken confirmation. Invalid, stale, or ambiguous requests are not submitted.</p>
+        <button className="primary-button" onClick={() => setActivePage("voice")}>Open Voice Console</button>
+      </section>
+      <section className="panel">
+        <PanelHeading title="Paper mode and data" />
+        <p>Orders are simulated. Market, portfolio, option-chain, and report figures labeled DEMO or SIMULATED are synthetic fixtures, not exchange or brokerage data.</p>
+        <p>Live trading is disabled. A configured market feed does not turn synthetic dashboard values into live data.</p>
+      </section>
+      <section className="panel">
+        <PanelHeading title="Risk and limitations" />
+        <p>Voice recognition can mishear instrument names or quantities. Review every field and the spoken readback before confirming. The kill switch blocks new paper orders.</p>
+        <p>This product does not generate trade recommendations. Market-data rights, broker integration, account security, and legal approvals are required before production use.</p>
+      </section>
+      <section className="panel">
+        <PanelHeading title="Privacy and providers" />
+        <p>Browser speech recognition may process microphone audio under the browser provider's terms. Final transcripts are sent to the server and recorded in its audit log.</p>
+        <p>When configured, the assistant sends only the message you type to its configured provider. Do not enter secrets or sensitive personal information.</p>
+      </section>
+    </div>
+  );
+
   const renderWatchlist = () => overview && (
     <section className="panel">
       <PanelHeading title="Watchlist" action={<span className="muted-caption">{overview.watchlist.length} symbols</span>} />
@@ -494,14 +1000,18 @@ function App() {
   );
 
   const renderChart = () => {
-    const closes = candles.map((candle) => candle.close);
-    const minimum = Math.min(...closes);
-    const maximum = Math.max(...closes);
+    const minimum = Math.min(...candles.map((candle) => candle.low));
+    const maximum = Math.max(...candles.map((candle) => candle.high));
     const span = Math.max(maximum - minimum, 0.01);
-    const points = candles.map((candle, index) => {
-      const x = 20 + (index / Math.max(candles.length - 1, 1)) * 860;
-      const y = 230 - ((candle.close - minimum) / span) * 190;
-      return `${x},${y}`;
+    const chartY = (price: number) => 215 - ((price - minimum) / span) * 185;
+    const candleStep = 860 / Math.max(candles.length, 1);
+    const volumeMaximum = Math.max(...candles.map((candle) => candle.volume), 1);
+    const averagePoints = candles.flatMap((candle, index) => {
+      if (index < 19) return [];
+      const average = candles
+        .slice(index - 19, index + 1)
+        .reduce((sum, item) => sum + item.close, 0) / 20;
+      return [`${20 + (index + 0.5) * candleStep},${chartY(average)}`];
     }).join(" ");
     const lastCandle = candles[candles.length - 1];
     return (
@@ -512,26 +1022,85 @@ function App() {
         />
         <div className="chart-toolbar">
           <span className="chart-price">{lastCandle ? money(lastCandle.close) : "Loading chart…"}</span>
-          <span className="muted-caption">Illustrative candles · not live data</span>
+          <div className="chart-controls">
+            <button
+              type="button"
+              className="chart-toggle"
+              aria-pressed={showMovingAverage}
+              onClick={() => setShowMovingAverage((visible) => !visible)}
+            >
+              SMA 20 {showMovingAverage ? "ON" : "OFF"}
+            </button>
+            <span className="muted-caption">Synthetic OHLCV · not live data</span>
+          </div>
         </div>
         {candles.length > 0 ? (
-          <div className="chart-canvas">
-            <svg viewBox="0 0 900 280" role="img" aria-label={`Synthetic five-minute ${selectedSymbol} price line`}>
-              <defs>
-                <linearGradient id="chartFill" x1="0" x2="0" y1="0" y2="1">
-                  <stop offset="0%" stopColor="#f0b90b" stopOpacity=".25" />
-                  <stop offset="100%" stopColor="#f0b90b" stopOpacity="0" />
-                </linearGradient>
-              </defs>
-              {[40, 90, 140, 190, 240].map((y) => <line key={y} x1="20" x2="880" y1={y} y2={y} className="chart-gridline" />)}
-              <polygon points={`20,250 ${points} 880,250`} fill="url(#chartFill)" />
-              <polyline points={points} fill="none" stroke="#f0b90b" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
-            </svg>
-          </div>
+          <>
+            <div className="chart-canvas">
+              <svg viewBox="0 0 900 300" role="img" aria-label={`Synthetic five-minute ${selectedSymbol} candlestick chart with volume`}>
+              {[30, 76, 122, 168, 215].map((y) => <line key={y} x1="20" x2="880" y1={y} y2={y} className="chart-gridline" />)}
+              {candles.map((candle, index) => {
+                const x = 20 + (index + 0.5) * candleStep;
+                const rising = candle.close >= candle.open;
+                const bodyTop = Math.min(chartY(candle.open), chartY(candle.close));
+                const bodyHeight = Math.max(Math.abs(chartY(candle.open) - chartY(candle.close)), 1.5);
+                return (
+                  <g key={`${candle.time}-${index}`}>
+                    <line
+                      x1={x}
+                      x2={x}
+                      y1={chartY(candle.high)}
+                      y2={chartY(candle.low)}
+                      stroke={rising ? "#34d399" : "#fb7185"}
+                      strokeWidth="1.25"
+                    />
+                    <rect
+                      x={x - Math.max(candleStep * 0.32, 1)}
+                      y={bodyTop}
+                      width={Math.max(candleStep * 0.64, 1.5)}
+                      height={bodyHeight}
+                      rx="1"
+                      fill={rising ? "none" : "#fb7185"}
+                      stroke={rising ? "#34d399" : "none"}
+                      strokeWidth="1.25"
+                    />
+                    <rect
+                      x={x - Math.max(candleStep * 0.32, 1)}
+                      y={240 - (candle.volume / volumeMaximum) * 24}
+                      width={Math.max(candleStep * 0.64, 1.5)}
+                      height={(candle.volume / volumeMaximum) * 24}
+                      fill={rising ? "#34d399" : "#fb7185"}
+                      opacity=".48"
+                    />
+                  </g>
+                );
+              })}
+              {showMovingAverage && averagePoints && (
+                <polyline
+                  points={averagePoints}
+                  fill="none"
+                  stroke="#38bdf8"
+                  strokeWidth="2"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                  className="chart-average"
+                />
+              )}
+              <line x1="20" x2="880" y1="242" y2="242" className="chart-gridline" />
+              <text x="20" y="286" className="chart-axis-label">VOLUME</text>
+              </svg>
+            </div>
+            <div className="chart-legend" aria-label="Chart legend">
+              <span><i className="legend-up" />Up candle</span>
+              <span><i className="legend-down" />Down candle</span>
+              {showMovingAverage && <span><i className="legend-average" />SMA 20</span>}
+              <span><i className="legend-volume" />Volume</span>
+            </div>
+          </>
         ) : (
           <div className="empty-chart">No demo candle series exists for this instrument. Configure a licensed provider for real chart data.</div>
         )}
-        <div className="chart-footnote">Chart UI is a foundation preview. Indicators, drawings, replay, and licensed live history are scheduled for the charting phase.</div>
+        <div className="chart-footnote">SMA 20 is calculated from the displayed synthetic closes. Candles and volume are illustrative only; drawings, replay, and licensed live history are unavailable.</div>
       </section>
     );
   };
@@ -605,18 +1174,24 @@ function App() {
     switch (activePage) {
       case "overview": return renderOverview();
       case "markets": return renderMarkets();
+      case "explore": return renderExplore();
+      case "instrument": return renderInstrument();
+      case "derivatives": return renderDerivatives();
       case "watchlist": return renderWatchlist();
       case "charts": return renderChart();
       case "orders": return renderOrders();
       case "portfolio": return renderPortfolio();
+      case "journal": return renderJournal();
+      case "reports": return renderReports() ?? <div className="loading-state"><span className="spinner" /> Loading report…</div>;
       case "voice": return <VoiceConsole />;
       case "alerts": return renderAlerts();
+      case "help": return renderHelp();
       case "settings": return renderSettings();
     }
   };
 
   return (
-    <div className="terminal-shell">
+    <div className="terminal-shell" data-theme={resolvedTheme}>
       <aside className="sidebar">
         <div className="brand-lockup">
           <div className="brand-mark">N</div>
@@ -665,6 +1240,24 @@ function App() {
                 {!searchError && searchResults.length === 0 && <p>No matching instruments in this data set.</p>}
               </div>}
             </div>
+            <label className="theme-control">
+              <span className="sr-only">Color theme</span>
+              <span className="theme-glyph" aria-hidden="true">{resolvedTheme === "dark" ? "☾" : "☼"}</span>
+              <select
+                aria-label="Color theme"
+                value={themePreference}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  if (value === "system" || value === "dark" || value === "light") {
+                    setThemePreference(value);
+                  }
+                }}
+              >
+                <option value="system">System theme</option>
+                <option value="dark">Dark theme</option>
+                <option value="light">Light theme</option>
+              </select>
+            </label>
             <button className="icon-button refresh-button" aria-label="Refresh dashboard data" onClick={() => void refresh()}>↻</button>
             <span className="mode-chip">PAPER</span>
           </div>
@@ -694,6 +1287,53 @@ function App() {
           {renderPage()}
         </main>
       </div>
+      <button
+        className="assistant-launcher"
+        aria-label={assistantOpen ? "Close assistant" : "Open assistant"}
+        aria-expanded={assistantOpen}
+        onClick={() => setAssistantOpen((open) => !open)}
+      >
+        {assistantOpen ? "×" : "✦"}
+      </button>
+      {assistantOpen && (
+        <aside className="assistant-panel" role="dialog" aria-label="Nivesh assistant">
+          <header className="assistant-header">
+            <div className="assistant-avatar">✦</div>
+            <div>
+              <strong>Nivesh assistant</strong>
+              <small>{health?.assistant_enabled ? "AI · product help only" : health?.assistant_status === "auth_required" ? "AI disabled · authentication required" : "Local product help · AI not configured"}</small>
+            </div>
+            <button className="assistant-close" aria-label="Close assistant" onClick={() => setAssistantOpen(false)}>×</button>
+          </header>
+          <div className="assistant-safety">
+            {health?.assistant_enabled
+              ? "Messages go to the configured AI provider. No account data or order tools are connected."
+              : health?.assistant_status === "auth_required"
+                ? "AI chat is disabled; user messages stay in this browser."
+                : "Paper mode only · No trade recommendations"}
+          </div>
+          <div className="assistant-messages" aria-live="polite">
+            {assistantMessages.map((message) => (
+              <p className={`assistant-message ${message.role}`} key={message.id}>{message.text}</p>
+            ))}
+          </div>
+          <div className="assistant-shortcuts">
+            <button onClick={() => { setActivePage("voice"); setAssistantOpen(false); }}>Open Voice Console</button>
+            <button onClick={() => { setActivePage("settings"); setAssistantOpen(false); }}>View risk settings</button>
+          </div>
+          <form className="assistant-compose" onSubmit={submitAssistantMessage}>
+            <input
+              ref={assistantInputRef}
+              aria-label="Ask product help"
+              placeholder={assistantSending ? "Assistant is responding…" : "Ask about this workspace…"}
+              value={assistantDraft}
+              onChange={(event) => setAssistantDraft(event.target.value)}
+              disabled={assistantSending}
+            />
+            <button aria-label="Send message" disabled={!assistantDraft.trim() || assistantSending}>↑</button>
+          </form>
+        </aside>
+      )}
     </div>
   );
 }

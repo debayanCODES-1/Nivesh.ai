@@ -103,6 +103,22 @@ be runnable and verified before the next begins.
   redistribute data, charts, exports, alerts, or screenshots beyond the
   applicable vendor and exchange permissions.
 
+## Experience and assistant design
+
+- Offer dark and light themes with a persistent user override and the
+  operating-system preference as the first-visit default. Use layered,
+  translucent glass surfaces and colorful charts/analytics while preserving
+  readable contrast and non-color-only gain/loss and risk states.
+- Keep the Voice Console as a separate page. Voice order entry may capture a
+  user's explicit intent and fields, but must resolve ambiguity, pass the same
+  deterministic validation as a typed order, speak back the exact order and
+  risk fields, and require a distinct spoken confirmation before submission.
+- The chat assistant uses an original, mobile-message-inspired interface and
+  is limited to product help. It has no account-data context or order tools and
+  must not recommend trades. Send only the user's message to a configured
+  provider; keep it unavailable by default until provider privacy, retention,
+  and safety requirements are reviewed.
+
 ## Information architecture
 
 Primary navigation groups related capabilities while retaining the requested
