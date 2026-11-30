@@ -16,15 +16,21 @@ const demoSecurities = [
   { symbol: "ITC", name: "ITC", last: 418.8, change_pct: -0.11, sector: "Consumer" },
 ];
 
-const demoHoldings = [
+let demoHoldings = [
   { symbol: "RELIANCE", quantity: 12, average_price: 1380, last: 1452.4 },
   { symbol: "INFY", quantity: 20, average_price: 1612.5, last: 1588.2 },
   { symbol: "HDFCBANK", quantity: 15, average_price: 1870, last: 1918.7 },
-].map((holding) => {
-  const invested = holding.quantity * holding.average_price;
-  const value = holding.quantity * holding.last;
-  return { ...holding, invested, value, pnl: value - invested };
-});
+];
+let demoAvailableFunds = 125000;
+let demoStockOrders: Array<{
+  order_id: string;
+  symbol: string;
+  side: "BUY" | "SELL";
+  status: string;
+  quantity: number;
+  average_price: number;
+  message: string;
+}> = [];
 
 const settings = {
   max_loss_per_trade: 5000,
@@ -60,7 +66,11 @@ function marketOverview() {
 }
 
 function portfolio() {
-  const holdings = clone(demoHoldings);
+  const holdings = demoHoldings.map((holding) => {
+    const invested = Number((holding.quantity * holding.average_price).toFixed(2));
+    const value = Number((holding.quantity * holding.last).toFixed(2));
+    return { ...holding, invested, value, pnl: Number((value - invested).toFixed(2)) };
+  });
   return {
     source: "DEMO",
     simulated: true,
@@ -70,7 +80,7 @@ function portfolio() {
     invested: holdings.reduce((sum, item) => sum + item.invested, 0),
     unrealized_pnl: holdings.reduce((sum, item) => sum + item.pnl, 0),
     day_pnl: 1842.5,
-    available_funds: 125000,
+    available_funds: demoAvailableFunds,
     holdings,
     positions: [],
   };
@@ -190,7 +200,7 @@ export async function demoApiRequest<T>(path: string, init?: RequestInit): Promi
       market: marketOverview(),
       portfolio: portfolio(),
       watchlist: watchlist(),
-      orders: [],
+      orders: clone(demoStockOrders),
       signals: [],
       notifications: [
         {
@@ -251,7 +261,68 @@ export async function demoApiRequest<T>(path: string, init?: RequestInit): Promi
   } else if (method === "GET" && pathname === "/api/terminal/portfolio") {
     result = portfolio();
   } else if (method === "GET" && pathname === "/api/terminal/orders") {
-    result = [];
+    result = clone(demoStockOrders);
+  } else if (method === "POST" && pathname === "/api/terminal/demo-orders") {
+    const body = requestBody(init);
+    if (
+      typeof body.symbol !== "string"
+      || (body.side !== "BUY" && body.side !== "SELL")
+      || body.confirm !== true
+      || typeof body.quantity !== "number"
+      || !Number.isInteger(body.quantity)
+      || body.quantity < 1
+      || body.quantity > 1000
+    ) {
+      throw new Error("Confirm the demo order and provide a demo-market symbol, BUY or SELL, and a whole-share quantity from 1 to 1,000.");
+    }
+    const symbol = body.symbol.trim().toUpperCase();
+    const side: "BUY" | "SELL" = body.side;
+    const quantity = body.quantity;
+    const security = demoSecurities.find((item) => item.symbol === symbol);
+    if (!security) throw new Error("Symbol is not available in the synthetic demo market.");
+    const holding = demoHoldings.find((item) => item.symbol === symbol);
+    const notional = Number((security.last * quantity).toFixed(2));
+    if (side === "BUY") {
+      if (notional > demoAvailableFunds) throw new Error("Not enough synthetic demo funds for this order.");
+      if (holding) {
+        const totalQuantity = holding.quantity + quantity;
+        const averagePrice = Number(
+          ((holding.quantity * holding.average_price + notional) / totalQuantity).toFixed(2),
+        );
+        demoHoldings = demoHoldings.map((item) => item.symbol === symbol
+          ? { ...item, quantity: totalQuantity, average_price: averagePrice }
+          : item);
+      } else {
+        demoHoldings = [...demoHoldings, {
+          symbol,
+          quantity,
+          average_price: security.last,
+          last: security.last,
+        }];
+      }
+      demoAvailableFunds -= notional;
+    } else {
+      if (!holding || quantity > holding.quantity) {
+        throw new Error("Sell quantity exceeds shares held in the demo portfolio.");
+      }
+      demoHoldings = demoHoldings.flatMap((item) => {
+        if (item.symbol !== symbol) return [item];
+        const remaining = item.quantity - quantity;
+        return remaining > 0 ? [{ ...item, quantity: remaining }] : [];
+      });
+      demoAvailableFunds += notional;
+    }
+    const order = {
+      order_id: `demo-${Date.now()}-${demoStockOrders.length + 1}`,
+      symbol,
+      side,
+      status: "FILLED",
+      quantity,
+      average_price: security.last,
+      message: "Simulated paper fill at synthetic demo price; no broker order was sent.",
+    };
+    demoStockOrders = [order, ...demoStockOrders];
+    result = order;
   } else if (method === "GET" && pathname === "/api/terminal/notifications") {
     result = [
       {

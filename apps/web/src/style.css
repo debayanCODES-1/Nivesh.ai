@@ -644,6 +644,7 @@ tbody tr:hover { background: #1a1f25; }
   backdrop-filter: blur(30px) saturate(170%);
   -webkit-backdrop-filter: blur(30px) saturate(170%);
 }
+.voice-assistant { width: min(430px, calc(100vw - 32px)); height: min(790px, calc(100dvh - 92px)); }
 .assistant-header {
   display: flex;
   align-items: center;
@@ -682,6 +683,41 @@ tbody tr:hover { background: #1a1f25; }
   font-size: 9px;
   text-align: center;
 }
+.assistant-voice-stage {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  padding: 14px 12px 12px;
+  border-bottom: 1px solid rgba(158, 169, 205, .12);
+  background:
+    radial-gradient(ellipse at 50% 35%, rgba(119, 86, 224, .13), transparent 55%),
+    radial-gradient(ellipse at 75% 65%, rgba(34, 196, 215, .09), transparent 48%);
+}
+.assistant-orb {
+  position: relative;
+  display: grid;
+  width: 70px;
+  height: 70px;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, .4);
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(145deg, #a78bfa, #59d5e8 60%, #ec7cbe);
+  box-shadow: 0 0 0 7px rgba(167, 139, 250, .08), 0 0 40px rgba(96, 155, 232, .36), inset 0 2px 8px rgba(255, 255, 255, .5);
+  cursor: pointer;
+  transition: transform .2s, box-shadow .2s;
+}
+.assistant-orb:hover:not(:disabled) { transform: scale(1.05); box-shadow: 0 0 0 10px rgba(167, 139, 250, .09), 0 0 52px rgba(96, 155, 232, .5), inset 0 2px 8px rgba(255, 255, 255, .5); }
+.assistant-orb.listening { animation: voice-orb-pulse 1.15s ease-in-out infinite alternate; }
+.assistant-orb-core { font-size: 23px; text-shadow: 0 1px 12px rgba(255, 255, 255, .75); }
+.assistant-voice-stage > p { min-height: 14px; max-width: 100%; margin: 0; overflow-wrap: anywhere; color: #c4c6d7; font-size: 9px; text-align: center; }
+.assistant-voice-stage > label { display: flex; align-items: center; gap: 7px; color: #9298ad; font-size: 8px; }
+.assistant-voice-stage select { border: 1px solid rgba(158, 169, 205, .19); border-radius: 6px; color: var(--text); background: rgba(15, 17, 29, .72); font-size: 8px; }
+.assistant-voice-provider { color: #858ba1; font-size: 7px; text-align: center; }
+@keyframes voice-orb-pulse {
+  from { transform: scale(.96); box-shadow: 0 0 0 7px rgba(167, 139, 250, .08), 0 0 35px rgba(96, 155, 232, .3), inset 0 2px 8px rgba(255, 255, 255, .5); }
+  to { transform: scale(1.06); box-shadow: 0 0 0 13px rgba(167, 139, 250, .13), 0 0 58px rgba(96, 155, 232, .58), inset 0 2px 8px rgba(255, 255, 255, .6); }
+}
 .assistant-messages {
   flex: 1;
   display: flex;
@@ -708,6 +744,26 @@ tbody tr:hover { background: #1a1f25; }
   color: #f5f4ff;
   background: linear-gradient(120deg, rgba(124, 92, 220, .65), rgba(38, 156, 185, .54));
 }
+.assistant-trade-review {
+  display: grid;
+  gap: 7px;
+  margin: 0 12px 10px;
+  padding: 11px;
+  border: 1px solid rgba(167, 139, 250, .34);
+  border-radius: 12px;
+  background: linear-gradient(120deg, rgba(124, 92, 220, .12), rgba(38, 156, 185, .1));
+}
+.assistant-trade-review > div:first-child { display: flex; align-items: center; gap: 8px; }
+.assistant-trade-review > div:first-child span { padding: 4px 6px; border-radius: 5px; font-size: 8px; font-weight: 850; }
+.assistant-trade-review > div:first-child .buy { color: #6ee7b7; background: rgba(16, 185, 129, .13); }
+.assistant-trade-review > div:first-child .sell { color: #fda4af; background: rgba(244, 63, 94, .13); }
+.assistant-trade-review > div:first-child strong { font-size: 10px; }
+.assistant-trade-review > small { color: #a8aec2; font-size: 8px; }
+.assistant-trade-review > .assistant-trade-warning { color: #fda4af; }
+.assistant-trade-actions { display: flex; justify-content: flex-end; gap: 7px; margin-top: 2px; }
+.assistant-trade-actions button { padding: 7px 10px; border: 1px solid rgba(167, 139, 250, .3); border-radius: 7px; color: #d7ceff; background: rgba(167, 139, 250, .09); font-size: 8px; }
+.assistant-trade-actions button:last-child { border: 0; color: #171328; background: linear-gradient(110deg, #c4b5fd, #67e8f9); font-weight: 800; }
+.assistant-trade-actions button:disabled { opacity: .5; }
 .assistant-shortcuts { display: flex; gap: 7px; overflow-x: auto; padding: 0 12px 11px; }
 .assistant-shortcuts button {
   flex: 0 0 auto;
@@ -740,6 +796,7 @@ tbody tr:hover { background: #1a1f25; }
   background: linear-gradient(135deg, #c4b5fd, #67e8f9);
   font-size: 18px;
 }
+.assistant-compose .assistant-mic-button { width: 34px; border: 1px solid rgba(167, 139, 250, .28); color: #c4b5fd; background: rgba(167, 139, 250, .12); font-size: 13px; }
 .assistant-compose button:disabled { opacity: .45; }
 
 .terminal-shell[data-theme="light"] {
@@ -929,6 +986,16 @@ tbody tr:hover { background: #1a1f25; }
 .terminal-shell[data-theme="light"] .assistant-shortcuts button { color: #5934bd; }
 .terminal-shell[data-theme="light"] .assistant-compose { border-color: #e2e4f0; }
 .terminal-shell[data-theme="light"] .assistant-compose input { color: #202338; background: rgba(245, 246, 252, .95); }
+.terminal-shell[data-theme="light"] .assistant-voice-stage > p,
+.terminal-shell[data-theme="light"] .assistant-voice-stage > label,
+.terminal-shell[data-theme="light"] .assistant-voice-provider { color: #5f6680; }
+.terminal-shell[data-theme="light"] .assistant-voice-stage select { color: #202338; background: rgba(255, 255, 255, .76); }
+.terminal-shell[data-theme="light"] .assistant-trade-review { border-color: rgba(112, 72, 221, .24); background: linear-gradient(120deg, rgba(112, 72, 221, .08), rgba(8, 151, 165, .08)); }
+.terminal-shell[data-theme="light"] .assistant-trade-review > small { color: #59617a; }
+.terminal-shell[data-theme="light"] .assistant-trade-review > .assistant-trade-warning { color: #a92845; }
+.terminal-shell[data-theme="light"] .assistant-trade-actions button { color: #5934bd; }
+.terminal-shell[data-theme="light"] .assistant-trade-actions button:last-child { color: #fff; }
+.terminal-shell[data-theme="light"] .assistant-compose .assistant-mic-button { color: #5934bd; }
 
 .terminal-shell[data-theme="light"] .sidebar,
 .terminal-shell[data-theme="light"] .terminal-topbar,
@@ -1143,7 +1210,7 @@ tbody tr:hover { background: #1a1f25; }
 
 @media (max-width: 560px) {
   .assistant-launcher { right: 15px; bottom: 75px; width: 48px; height: 48px; border-radius: 17px; }
-  .assistant-panel { right: 8px; bottom: 132px; width: calc(100vw - 16px); height: min(590px, calc(100dvh - 150px)); }
+  .assistant-panel { right: 8px; bottom: 132px; width: calc(100vw - 16px); height: min(780px, calc(100dvh - 150px)); }
   .terminal-shell .theme-control { width: 36px; height: 34px; justify-content: center; }
   .terminal-shell .theme-glyph { display: block; color: var(--text); font-size: 15px; }
   .terminal-shell .theme-control select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }

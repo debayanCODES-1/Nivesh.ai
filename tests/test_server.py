@@ -159,6 +159,50 @@ def test_terminal_api_uses_explicit_demo_fallback_and_updates_watchlist():
         assert "SBIN" not in {item["symbol"] for item in removed.json()}
 
 
+def test_demo_stock_orders_require_valid_quantity_and_update_simulated_portfolio():
+    with TestClient(app) as client:
+        initial_funds = client.get("/api/terminal/portfolio").json()["available_funds"]
+        invalid_symbol = client.post(
+            "/api/terminal/demo-orders",
+            json={"symbol": "UNKNOWN", "side": "BUY", "quantity": 1, "confirm": True},
+        )
+        assert invalid_symbol.status_code == 422
+
+        unconfirmed = client.post(
+            "/api/terminal/demo-orders",
+            json={"symbol": "TCS", "side": "BUY", "quantity": 1, "confirm": False},
+        )
+        assert unconfirmed.status_code == 422
+
+        bought = client.post(
+            "/api/terminal/demo-orders",
+            json={"symbol": "TCS", "side": "BUY", "quantity": 2, "confirm": True},
+        )
+        assert bought.status_code == 201
+        assert bought.json()["status"] == "FILLED"
+        assert "no broker order was sent" in bought.json()["message"]
+        portfolio = client.get("/api/terminal/portfolio").json()
+        tcs = next(item for item in portfolio["holdings"] if item["symbol"] == "TCS")
+        assert tcs["quantity"] == 2
+        assert portfolio["available_funds"] == initial_funds - 2 * tcs["last"]
+        assert client.get("/api/terminal/overview").json()["orders"][0]["symbol"] == "TCS"
+
+        sold = client.post(
+            "/api/terminal/demo-orders",
+            json={"symbol": "TCS", "side": "SELL", "quantity": 1, "confirm": True},
+        )
+        assert sold.status_code == 201
+        assert next(
+            item for item in client.get("/api/terminal/portfolio").json()["holdings"]
+            if item["symbol"] == "TCS"
+        )["quantity"] == 1
+        oversold = client.post(
+            "/api/terminal/demo-orders",
+            json={"symbol": "TCS", "side": "SELL", "quantity": 2, "confirm": True},
+        )
+        assert oversold.status_code == 422
+
+
 def test_terminal_settings_enforce_consistent_risk_limits():
     with TestClient(app) as client:
         null_update = client.patch(

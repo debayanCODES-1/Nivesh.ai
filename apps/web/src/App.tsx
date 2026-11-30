@@ -2,6 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import DemoAuth, { type DemoUser } from "./DemoAuth";
 import VoiceConsole from "./VoiceConsole";
 import { apiRequest, websocketEndpoint } from "./api";
+import {
+  captureVoiceInput,
+  parseVoiceTradeIntent,
+  speakAssistantReply,
+  type DemoStockTrade,
+} from "./voiceAssistant";
 
 type MarketIndex = {
   symbol: string;
@@ -106,6 +112,8 @@ type TerminalOverview = {
   watchlist: Security[];
   orders: Array<{
     order_id: string;
+    symbol?: string;
+    side?: string;
     status: string;
     quantity: number;
     average_price: number | null;
@@ -231,7 +239,7 @@ function initialThemePreference(): ThemePreference {
 function localAssistantReply(message: string, assistantStatus: TerminalHealth["assistant_status"] | undefined): string {
   const query = message.toLowerCase();
   if (query.includes("voice") || query.includes("speak") || query.includes("trade")) {
-    return "Voice Console is a separate page in the left navigation. It creates editable signal drafts; every paper order still needs your explicit confirmation.";
+    return "Use the voice button in this chat to ask a question or request a paper stock order. Stock orders use synthetic prices and need separate confirmation; nothing is sent to a broker.";
   }
   if (query.includes("paper") || query.includes("live")) {
     return "This workspace is paper-only. No live brokerage orders can be placed here, and displayed portfolio and market fixtures are labeled as simulated.";
@@ -278,9 +286,14 @@ function App() {
     {
       id: "welcome",
       role: "assistant",
-      text: "Hi! I can help with Nivesh product questions. Voice orders belong in the separate Voice Console and always require your explicit confirmation.",
+      text: "Hi! Ask about the demo workspace, or request a paper stock trade such as “buy 2 shares of TCS.” Every order needs your explicit confirmation.",
     },
   ]);
+  const [pendingVoiceTrade, setPendingVoiceTrade] = useState<DemoStockTrade | null>(null);
+  const [awaitingTradeQuantity, setAwaitingTradeQuantity] = useState<Omit<DemoStockTrade, "quantity"> | null>(null);
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState("");
+  const [assistantVoiceLanguage, setAssistantVoiceLanguage] = useState("en-IN");
   const [overview, setOverview] = useState<TerminalOverview | null>(null);
   const [instrumentDetail, setInstrumentDetail] = useState<InstrumentDetail | null>(null);
   const [instrumentLoading, setInstrumentLoading] = useState(false);
@@ -331,6 +344,20 @@ function App() {
         && Math.abs(security.change_pct ?? 0) >= (Number.isFinite(minimum) ? minimum : 0);
     });
   }, [exploreDirection, exploreSector, minimumChange, overview]);
+  const pendingTradeSecurity = pendingVoiceTrade
+    ? overview?.market.movers.find((security) => security.symbol === pendingVoiceTrade.symbol)
+    : undefined;
+  const pendingTradeHolding = pendingVoiceTrade
+    ? overview?.portfolio.holdings.find((holding) => holding.symbol === pendingVoiceTrade.symbol)
+    : undefined;
+  const pendingTradeFitsDemo = Boolean(
+    pendingVoiceTrade
+    && pendingTradeSecurity
+    && (pendingVoiceTrade.side === "BUY"
+      ? pendingTradeSecurity.last !== null
+        && pendingTradeSecurity.last * pendingVoiceTrade.quantity <= (overview?.portfolio.available_funds ?? 0)
+      : (pendingTradeHolding?.quantity ?? 0) >= pendingVoiceTrade.quantity),
+  );
 
   useEffect(() => {
     try {
@@ -650,43 +677,144 @@ function App() {
     setActivePage("instrument");
   };
 
-  const submitAssistantMessage = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const message = assistantDraft.trim();
-    if (!message || assistantSending) return;
+  const appendAssistantMessage = (text: string, speak = false) => {
+    setAssistantMessages((current) => [
+      ...current,
+      { id: `${Date.now()}-${current.length}-assistant`, role: "assistant", text },
+    ]);
+    if (speak) speakAssistantReply(text, assistantVoiceLanguage);
+  };
+
+  const confirmVoiceTrade = async (speak = false) => {
+    if (!pendingVoiceTrade || assistantSending) return;
+    const trade = pendingVoiceTrade;
+    setAssistantSending(true);
+    setVoiceStatus("Confirming demo paper order…");
+    try {
+      const order = await apiRequest<TerminalOverview["orders"][number]>(
+        "/api/terminal/demo-orders",
+        {
+          method: "POST",
+          body: JSON.stringify({ ...trade, confirm: true }),
+        },
+      );
+      setPendingVoiceTrade(null);
+      setAwaitingTradeQuantity(null);
+      const response = `${trade.side} ${order.quantity} shares of ${trade.symbol} simulated at ${money(order.average_price)}. No broker order was sent.`;
+      appendAssistantMessage(response, speak);
+      setVoiceStatus("Paper order simulated.");
+      await refresh();
+    } catch (issue) {
+      const message = issue instanceof Error ? issue.message : "Could not simulate this paper order.";
+      appendAssistantMessage(`Order not placed: ${message}`);
+      setVoiceStatus("Order was not placed.");
+    } finally {
+      setAssistantSending(false);
+    }
+  };
+
+  const sendAssistantMessage = async (message: string, fromVoice = false) => {
+    const normalized = message.trim();
+    if (!normalized || assistantSending) return;
     const now = Date.now();
-    setAssistantMessages((current) => [...current, { id: `${now}-user`, role: "user", text: message }]);
+    setAssistantMessages((current) => [...current, { id: `${now}-user`, role: "user", text: normalized }]);
     setAssistantDraft("");
+    setVoiceStatus(fromVoice ? "Thinking…" : "");
+
+    if (pendingVoiceTrade) {
+      const controlPhrase = normalized.toLowerCase().replace(/[.!?]+$/, "").trim();
+      if (/^(confirm|confirm demo order|confirm paper order)$/.test(controlPhrase)) {
+        void confirmVoiceTrade(fromVoice);
+        return;
+      }
+      if (/^(cancel|cancel order|cancel demo order|reject|reject order)$/.test(controlPhrase)) {
+        setPendingVoiceTrade(null);
+        appendAssistantMessage("Demo order cancelled. Nothing was placed.", fromVoice);
+        setVoiceStatus("");
+        return;
+      }
+      appendAssistantMessage("There is a demo order waiting for your confirmation. Say “confirm demo order,” tap Confirm, or cancel it first.", fromVoice);
+      return;
+    }
+
+    if (awaitingTradeQuantity) {
+      const quantityMatch = /^(\d+)(?:\s+shares?)?$/i.exec(normalized);
+      if (quantityMatch) {
+        const quantity = Number(quantityMatch[1]);
+        if (quantity < 1 || quantity > 1000) {
+          appendAssistantMessage("Demo orders require a whole-share quantity from 1 to 1,000.");
+          return;
+        }
+        setPendingVoiceTrade({ ...awaitingTradeQuantity, quantity });
+        setAwaitingTradeQuantity(null);
+        const summary = `Review: ${awaitingTradeQuantity.side} ${quantity} shares of ${awaitingTradeQuantity.symbol}. This is a synthetic paper-trade preview only. Tap Confirm demo order or say “confirm demo order” to simulate it; no broker order will be sent.`;
+        appendAssistantMessage(summary, fromVoice);
+        setVoiceStatus("Demo order ready for your explicit confirmation.");
+        return;
+      }
+    }
+
+    const parsedTrade = parseVoiceTradeIntent(normalized);
+    if (parsedTrade?.kind === "incomplete") {
+      setAwaitingTradeQuantity(parsedTrade.trade);
+      appendAssistantMessage(parsedTrade.message, fromVoice);
+      setVoiceStatus("");
+      return;
+    }
+    if (parsedTrade?.kind === "unrecognized") {
+      appendAssistantMessage(parsedTrade.message, fromVoice);
+      setVoiceStatus("");
+      return;
+    }
+    if (parsedTrade?.kind === "trade") {
+      setPendingVoiceTrade(parsedTrade.trade);
+      const summary = `Review: ${parsedTrade.trade.side} ${parsedTrade.trade.quantity} shares of ${parsedTrade.trade.symbol}. This is a synthetic paper-trade preview only. Tap Confirm demo order or say “confirm demo order” to simulate it; no broker order will be sent.`;
+      appendAssistantMessage(summary, fromVoice);
+      setVoiceStatus("Demo order ready for your explicit confirmation.");
+      return;
+    }
+
     if (!health?.assistant_enabled) {
-      setAssistantMessages((current) => [
-        ...current,
-        { id: `${now}-assistant`, role: "assistant", text: localAssistantReply(message, health?.assistant_status) },
-      ]);
+      const response = localAssistantReply(normalized, health?.assistant_status);
+      appendAssistantMessage(response, fromVoice);
+      setVoiceStatus("");
       return;
     }
     setAssistantSending(true);
     try {
       const result = await apiRequest<{ answer: string }>("/api/assistant/chat", {
         method: "POST",
-        body: JSON.stringify({ message }),
+        body: JSON.stringify({ message: normalized }),
       });
-      setAssistantMessages((current) => [
-        ...current,
-        { id: `${now}-assistant`, role: "assistant", text: result.answer },
-      ]);
+      appendAssistantMessage(result.answer, fromVoice);
+      setVoiceStatus("");
     } catch (issue) {
-      setAssistantMessages((current) => [
-        ...current,
-        {
-          id: `${now}-assistant-error`,
-          role: "assistant",
-          text: issue instanceof Error
-            ? `Assistant request failed: ${issue.message}`
-            : "Assistant request failed.",
-        },
-      ]);
+      appendAssistantMessage(issue instanceof Error
+        ? `Assistant request failed: ${issue.message}`
+        : "Assistant request failed.", fromVoice);
+      setVoiceStatus("");
     } finally {
       setAssistantSending(false);
+    }
+  };
+
+  const submitAssistantMessage = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void sendAssistantMessage(assistantDraft);
+  };
+
+  const startAssistantVoiceInput = async () => {
+    if (voiceListening || assistantSending) return;
+    setVoiceListening(true);
+    setVoiceStatus("Listening…");
+    try {
+      const transcript = await captureVoiceInput(assistantVoiceLanguage);
+      setVoiceStatus(`Heard: “${transcript}”`);
+      await sendAssistantMessage(transcript, true);
+    } catch (issue) {
+      setVoiceStatus(issue instanceof Error ? issue.message : "Voice input failed.");
+    } finally {
+      setVoiceListening(false);
     }
   };
 
@@ -993,7 +1121,8 @@ function App() {
       </section>
       <section className="panel">
         <PanelHeading title="Privacy and providers" />
-        <p>Browser speech recognition may process microphone audio under the browser provider's terms. Final transcripts are sent to the server and recorded in its audit log.</p>
+        <p>Browser speech recognition may process microphone audio under the browser provider's terms. Wispr Flow can dictate into the chat text field using its normal keyboard-input workflow; a direct Wispr Flow API is not configured.</p>
+        <p>Voice-chat questions are sent to the configured assistant only when enabled. Order commands are parsed locally and only sent to the synthetic demo-order endpoint after confirmation.</p>
         <p>When configured, the assistant sends only the message you type to its configured provider. Do not enter secrets or sensitive personal information.</p>
       </section>
     </div>
@@ -1121,11 +1250,11 @@ function App() {
     <section className="panel">
       <PanelHeading title="Order book" action={<span className="mode-chip">PAPER ONLY</span>} />
       {overview.orders.length > 0 ? (
-        <div className="table-scroll"><table><thead><tr><th>Order ID</th><th>Status</th><th>Quantity</th><th>Average price</th><th>Details</th></tr></thead><tbody>
-          {overview.orders.map((order) => <tr key={order.order_id}><td className="mono">{order.order_id.slice(0, 10)}</td><td>{order.status}</td><td>{order.quantity}</td><td>{money(order.average_price)}</td><td>{order.message}</td></tr>)}
+        <div className="table-scroll"><table><thead><tr><th>Order ID</th><th>Instrument</th><th>Side</th><th>Status</th><th>Quantity</th><th>Average price</th><th>Details</th></tr></thead><tbody>
+          {overview.orders.map((order) => <tr key={order.order_id}><td className="mono">{order.order_id.slice(0, 10)}</td><td>{order.symbol ?? "Option signal"}</td><td>{order.side ?? "—"}</td><td>{order.status}</td><td>{order.quantity}</td><td>{money(order.average_price)}</td><td>{order.message}</td></tr>)}
         </tbody></table></div>
       ) : (
-        <EmptyState title="No paper orders yet" detail="Orders created from a confirmed voice card will appear here. This account is not connected to a live broker." action={<button className="primary-button" onClick={() => setActivePage("voice")}>Open voice console</button>} />
+        <EmptyState title="No paper orders yet" detail="Confirmed voice-chat stock orders and Voice Console option orders appear here. No order is sent to a live broker." action={<button className="primary-button" onClick={() => setAssistantOpen(true)}>Open voice chat</button>} />
       )}
     </section>
   );
@@ -1337,45 +1466,100 @@ function App() {
         className="assistant-launcher"
         aria-label={assistantOpen ? "Close assistant" : "Open assistant"}
         aria-expanded={assistantOpen}
-        onClick={() => setAssistantOpen((open) => !open)}
+        onClick={() => {
+          if (assistantOpen) window.speechSynthesis?.cancel();
+          setAssistantOpen((open) => !open);
+        }}
       >
         {assistantOpen ? "×" : "✦"}
       </button>
       {assistantOpen && (
-        <aside className="assistant-panel" role="dialog" aria-label="Nivesh assistant">
+        <aside className="assistant-panel voice-assistant" role="dialog" aria-label="Nivesh voice assistant">
           <header className="assistant-header">
             <div className="assistant-avatar">✦</div>
             <div>
-              <strong>Nivesh assistant</strong>
-              <small>{health?.assistant_enabled ? "AI · product help only" : health?.assistant_status === "auth_required" ? "AI disabled · authentication required" : "Local product help · AI not configured"}</small>
+              <strong>Nivesh voice</strong>
+              <small>{health?.assistant_enabled ? "Voice chat · product help" : "Voice chat · demo mode"}</small>
             </div>
-            <button className="assistant-close" aria-label="Close assistant" onClick={() => setAssistantOpen(false)}>×</button>
+            <button className="assistant-close" aria-label="Close assistant" onClick={() => { window.speechSynthesis?.cancel(); setAssistantOpen(false); }}>×</button>
           </header>
-          <div className="assistant-safety">
-            {health?.assistant_enabled
-              ? "Messages go to the configured AI provider. No account data or order tools are connected."
-              : health?.assistant_status === "auth_required"
-                ? "AI chat is disabled; user messages stay in this browser."
-                : "Paper mode only · No trade recommendations"}
+          <div className="assistant-safety">DEMO PAPER MODE · Synthetic prices only · No broker orders</div>
+          <div className={`assistant-voice-stage${voiceListening ? " listening" : ""}`}>
+            <button
+              className={`assistant-orb${voiceListening ? " listening" : ""}`}
+              onClick={() => void startAssistantVoiceInput()}
+              disabled={voiceListening || assistantSending}
+              aria-label={voiceListening ? "Listening for voice input" : "Start voice input"}
+            >
+              <span className="assistant-orb-core">✦</span>
+            </button>
+            <p aria-live="polite">{voiceStatus || "Tap the orb to talk, or type below."}</p>
+            <label>
+              <span>Voice language</span>
+              <select value={assistantVoiceLanguage} onChange={(event) => setAssistantVoiceLanguage(event.target.value)}>
+                <option value="en-IN">English (India)</option>
+                <option value="hi-IN">Hindi (India)</option>
+                <option value="en-US">English (US)</option>
+              </select>
+            </label>
+            <small className="assistant-voice-provider">Browser speech input · Wispr Flow dictation also works in the text field</small>
           </div>
           <div className="assistant-messages" aria-live="polite">
             {assistantMessages.map((message) => (
               <p className={`assistant-message ${message.role}`} key={message.id}>{message.text}</p>
             ))}
           </div>
+          {pendingVoiceTrade && (
+            <div className="assistant-trade-review">
+              <div><span className={pendingVoiceTrade.side === "BUY" ? "buy" : "sell"}>{pendingVoiceTrade.side}</span><strong>{pendingVoiceTrade.quantity} shares · {pendingVoiceTrade.symbol}</strong></div>
+              <small>
+                {pendingTradeSecurity?.last != null
+                  ? `${money(pendingTradeSecurity.last)} synthetic/share · estimated ${money(pendingTradeSecurity.last * pendingVoiceTrade.quantity)}`
+                  : "This symbol is not in the demo market."}
+                {" · paper simulation only"}
+              </small>
+              {!pendingTradeFitsDemo && pendingTradeSecurity && (
+                <small className="assistant-trade-warning">
+                  {pendingVoiceTrade.side === "SELL"
+                    ? `Demo holdings: ${pendingTradeHolding?.quantity ?? 0} shares.`
+                    : "Order exceeds available demo funds."}
+                </small>
+              )}
+              <div className="assistant-trade-actions">
+                <button onClick={() => {
+                  setPendingVoiceTrade(null);
+                  appendAssistantMessage("Demo order cancelled. Nothing was placed.");
+                  setVoiceStatus("");
+                }} disabled={assistantSending}>Cancel</button>
+                <button onClick={() => void confirmVoiceTrade()} disabled={assistantSending || !pendingTradeFitsDemo}>
+                  {assistantSending ? "Simulating…" : "Confirm demo order"}
+                </button>
+              </div>
+            </div>
+          )}
           <div className="assistant-shortcuts">
             <button onClick={() => { setActivePage("voice"); setAssistantOpen(false); }}>Open Voice Console</button>
+            <button onClick={() => { setAssistantDraft("buy 2 shares of TCS"); }}>Try “buy 2 TCS”</button>
             <button onClick={() => { setActivePage("settings"); setAssistantOpen(false); }}>View risk settings</button>
           </div>
           <form className="assistant-compose" onSubmit={submitAssistantMessage}>
             <input
               ref={assistantInputRef}
-              aria-label="Ask product help"
-              placeholder={assistantSending ? "Assistant is responding…" : "Ask about this workspace…"}
+              aria-label="Message Nivesh voice assistant"
+              placeholder={assistantSending ? "Assistant is responding…" : "Ask, or request a demo trade…"}
               value={assistantDraft}
               onChange={(event) => setAssistantDraft(event.target.value)}
               disabled={assistantSending}
             />
+            <button
+              className="assistant-mic-button"
+              type="button"
+              onClick={() => void startAssistantVoiceInput()}
+              disabled={voiceListening || assistantSending}
+              aria-label="Speak a message"
+            >
+              {voiceListening ? "…" : "●"}
+            </button>
             <button aria-label="Send message" disabled={!assistantDraft.trim() || assistantSending}>↑</button>
           </form>
         </aside>

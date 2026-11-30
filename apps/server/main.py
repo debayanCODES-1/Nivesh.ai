@@ -4,6 +4,7 @@ import os
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from typing import Literal
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -60,6 +61,14 @@ class KillSwitchRequest(BaseModel):
 class WatchlistSymbolRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol: str = Field(min_length=1, max_length=30, pattern=r"^[A-Za-z0-9._-]+$")
+
+
+class DemoStockOrderRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    symbol: str = Field(min_length=1, max_length=30, pattern=r"^[A-Za-z0-9._-]+$")
+    side: Literal["BUY", "SELL"]
+    quantity: int = Field(gt=0, le=1000)
+    confirm: Literal[True]
 
 
 class TerminalSettingsUpdate(BaseModel):
@@ -315,16 +324,21 @@ async def terminal_overview() -> dict:
         "market": app.state.terminal.market_overview(),
         "portfolio": app.state.terminal.portfolio(),
         "watchlist": app.state.terminal.watchlist(),
-        "orders": [
-            order.model_dump(mode="json")
-            for order in app.state.paper.list_orders()
-        ],
+        "orders": terminal_order_rows(),
         "signals": [
             card.model_dump(mode="json")
             for card in list(app.state.cards.values())[-5:][::-1]
         ],
         "notifications": app.state.terminal.notifications(),
     }
+
+
+def terminal_order_rows() -> list[dict]:
+    paper_orders = [
+        order.model_dump(mode="json")
+        for order in app.state.paper.list_orders()
+    ]
+    return app.state.terminal.stock_orders() + paper_orders
 
 
 @app.get("/api/terminal/markets")
@@ -364,6 +378,18 @@ async def terminal_portfolio() -> dict:
     return app.state.terminal.portfolio()
 
 
+@app.post("/api/terminal/demo-orders", status_code=201)
+async def place_demo_stock_order(request: DemoStockOrderRequest) -> dict:
+    try:
+        return app.state.terminal.place_demo_stock_order(
+            request.symbol,
+            request.side,
+            request.quantity,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @app.get("/api/terminal/reports/summary")
 async def terminal_report_summary() -> dict:
     portfolio = app.state.terminal.portfolio()
@@ -382,10 +408,7 @@ async def terminal_report_summary() -> dict:
 
 @app.get("/api/terminal/orders")
 async def terminal_orders() -> list[dict]:
-    return [
-        order.model_dump(mode="json")
-        for order in app.state.paper.list_orders()
-    ]
+    return terminal_order_rows()
 
 
 @app.get("/api/terminal/watchlist")

@@ -90,9 +90,13 @@ the repository is connected in the Vercel dashboard.
 
 Wispr Flow's official product site currently describes a dictation application,
 not a documented developer streaming ASR API. The adapter is intentionally
-disabled rather than using an invented endpoint. Deepgram Nova-3 is available
-as the configured streaming provider. Dhan order, funds, portfolio, order-book,
-market-feed, and Super Order methods are based on the official
+disabled rather than using an invented endpoint. The web voice chat uses
+browser speech recognition and speech synthesis where supported; Wispr Flow can
+also dictate into its text field through its normal keyboard-input workflow.
+Voice-chat stock orders are simulated against synthetic demo prices and require
+a separate confirmation; they never reach a broker. Deepgram Nova-3 is
+available as the configured streaming provider. Dhan order, funds, portfolio,
+order-book, market-feed, and Super Order methods are based on the official
 [DhanHQ Python client](https://github.com/dhan-oss/DhanHQ-py) source; live mode
 is not connected to the web confirmation path, trigger-order mapping is
 disabled, and market-feed-driven UI/position monitoring is not production
@@ -101,9 +105,9 @@ integrated.
 PostgreSQL and Redis are provisioned but not integrated. Authenticated users,
 durable database persistence, encrypted token storage/KMS rotation, market
 status/holiday service, VAD endpointing in the active ingest path, local Whisper
-fallback, tier-2 LLM parser, persistent per-user context, voice command
-recognition, daily P&L feed, multi-process fan-out, and production AWS Terraform
-are not yet implemented. Real-money trading is not safe or enabled.
+fallback, tier-2 LLM parser, persistent per-user context, general-purpose voice
+command recognition, daily P&L feed, multi-process fan-out, and production AWS
+Terraform are not yet implemented. Real-money trading is not safe or enabled.
 
 See [COMPLIANCE.md](./docs/COMPLIANCE.md) and [the runbook](./docs/runbook.md)
 before operating any stream or broker integration.

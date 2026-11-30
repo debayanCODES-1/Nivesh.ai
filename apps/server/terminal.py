@@ -33,6 +33,9 @@ class DemoTerminal:
 
     def __init__(self) -> None:
         self._watchlist = ["RELIANCE", "TCS", "INFY", "HDFCBANK"]
+        self._holdings = deepcopy(_DEMO_HOLDINGS)
+        self._available_funds = 125000.0
+        self._stock_orders: list[dict] = []
         self._settings = {
             "max_loss_per_trade": 5000,
             "max_loss_per_day": 10000,
@@ -200,7 +203,7 @@ class DemoTerminal:
         return result
 
     def portfolio(self) -> dict:
-        holdings = deepcopy(_DEMO_HOLDINGS)
+        holdings = deepcopy(self._holdings)
         for holding in holdings:
             holding["invested"] = round(holding["quantity"] * holding["average_price"], 2)
             holding["value"] = round(holding["quantity"] * holding["last"], 2)
@@ -214,10 +217,71 @@ class DemoTerminal:
             "invested": round(sum(item["invested"] for item in holdings), 2),
             "unrealized_pnl": round(sum(item["pnl"] for item in holdings), 2),
             "day_pnl": 1842.5,
-            "available_funds": 125000.0,
+            "available_funds": round(self._available_funds, 2),
             "holdings": holdings,
             "positions": [],
         }
+
+    def place_demo_stock_order(self, symbol: str, side: str, quantity: int) -> dict:
+        normalized = symbol.strip().upper()
+        security = next(
+            (row for row in self._security_rows() if row["symbol"] == normalized),
+            None,
+        )
+        if security is None:
+            raise ValueError("Symbol is not available in the synthetic demo market.")
+        if side not in {"BUY", "SELL"}:
+            raise ValueError("Demo stock orders support BUY or SELL only.")
+        if not 1 <= quantity <= 1000:
+            raise ValueError("Demo order quantity must be between 1 and 1,000 shares.")
+
+        holding = next(
+            (row for row in self._holdings if row["symbol"] == normalized),
+            None,
+        )
+        price = security["last"]
+        notional = round(price * quantity, 2)
+        if side == "BUY":
+            if notional > self._available_funds:
+                raise ValueError("Not enough synthetic demo funds for this order.")
+            if holding is None:
+                self._holdings.append({
+                    "symbol": normalized,
+                    "quantity": quantity,
+                    "average_price": price,
+                    "last": price,
+                })
+            else:
+                total_quantity = holding["quantity"] + quantity
+                holding["average_price"] = round(
+                    (holding["quantity"] * holding["average_price"] + notional)
+                    / total_quantity,
+                    2,
+                )
+                holding["quantity"] = total_quantity
+            self._available_funds -= notional
+        else:
+            if holding is None or quantity > holding["quantity"]:
+                raise ValueError("Sell quantity exceeds shares held in the demo portfolio.")
+            holding["quantity"] -= quantity
+            self._available_funds += notional
+            if holding["quantity"] == 0:
+                self._holdings.remove(holding)
+
+        order = {
+            "order_id": str(uuid4()),
+            "symbol": normalized,
+            "side": side,
+            "status": "FILLED",
+            "quantity": quantity,
+            "average_price": price,
+            "message": "Simulated paper fill at synthetic demo price; no broker order was sent.",
+        }
+        self._stock_orders.insert(0, order)
+        return deepcopy(order)
+
+    def stock_orders(self) -> list[dict]:
+        return deepcopy(self._stock_orders)
 
     def notifications(self) -> list[dict]:
         return [
