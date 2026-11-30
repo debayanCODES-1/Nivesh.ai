@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import DemoAuth, { type DemoUser } from "./DemoAuth";
 import VoiceConsole from "./VoiceConsole";
 import { apiRequest, websocketEndpoint } from "./api";
 
@@ -194,6 +195,29 @@ const inr = new Intl.NumberFormat("en-IN", {
 });
 const number = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 const themeStorageKey = "nivesh.theme";
+const demoSessionKey = "nivesh.demo-profile";
+
+function initialDemoUser(): DemoUser | null {
+  try {
+    const stored = window.sessionStorage.getItem(demoSessionKey)
+      ?? window.localStorage.getItem(demoSessionKey);
+    if (!stored) return null;
+    const parsed: unknown = JSON.parse(stored);
+    if (
+      typeof parsed === "object"
+      && parsed !== null
+      && "name" in parsed
+      && "email" in parsed
+      && typeof parsed.name === "string"
+      && typeof parsed.email === "string"
+    ) {
+      return { name: parsed.name, email: parsed.email };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 function initialThemePreference(): ThemePreference {
   try {
@@ -240,6 +264,8 @@ function PriceChange({ value }: { value: number }) {
 
 function App() {
   const [activePage, setActivePage] = useState<PageKey>("overview");
+  const [demoUser, setDemoUser] = useState<DemoUser | null>(initialDemoUser);
+  const [authError, setAuthError] = useState("");
   const [themePreference, setThemePreference] = useState<ThemePreference>(initialThemePreference);
   const [systemTheme, setSystemTheme] = useState<"dark" | "light">(
     () => window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark",
@@ -1176,6 +1202,40 @@ function App() {
     }
   };
 
+  const authenticateDemoUser = (user: DemoUser, remember: boolean) => {
+    try {
+      const storage = remember ? window.localStorage : window.sessionStorage;
+      storage.setItem(demoSessionKey, JSON.stringify(user));
+      (remember ? window.sessionStorage : window.localStorage).removeItem(demoSessionKey);
+      setAuthError("");
+      setDemoUser(user);
+    } catch {
+      setAuthError("This browser could not save the demo profile. Check browser storage permissions and try again.");
+    }
+  };
+
+  const signOutDemoUser = () => {
+    try {
+      window.localStorage.removeItem(demoSessionKey);
+      window.sessionStorage.removeItem(demoSessionKey);
+      setAuthError("");
+    } catch {
+      setAuthError("The demo profile could not be fully cleared from browser storage.");
+    }
+    setDemoUser(null);
+  };
+
+  if (!demoUser) {
+    return (
+      <DemoAuth
+        theme={resolvedTheme}
+        error={authError}
+        onThemeChange={(theme) => setThemePreference(theme)}
+        onAuthenticated={authenticateDemoUser}
+      />
+    );
+  }
+
   return (
     <div className="terminal-shell" data-theme={resolvedTheme}>
       <aside className="sidebar">
@@ -1199,9 +1259,9 @@ function App() {
         </nav>
         <div className="sidebar-bottom">
           <div className="account-card">
-            <div className="account-avatar">D</div>
-            <div><strong>Demo account</strong><small>Paper trading</small></div>
-            <span className="online-dot" />
+            <div className="account-avatar">{demoUser.name.slice(0, 1).toUpperCase()}</div>
+            <div><strong>{demoUser.name}</strong><small>Demo profile · paper trading</small></div>
+            <button className="account-signout" onClick={signOutDemoUser}>Sign out</button>
           </div>
           <div className="sidebar-legal">Market values are simulated.<br />No live orders are enabled.</div>
         </div>
