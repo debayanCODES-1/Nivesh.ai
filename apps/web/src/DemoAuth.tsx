@@ -85,9 +85,9 @@ export default function DemoAuth({ theme, error: sessionError, onThemeChange, on
         <span className="auth-orb auth-orb-pink" />
       </div>
       <header className="auth-topbar">
-        <a className="auth-brand" href="/" aria-label="Nivesh home">
-          <span className="auth-brand-mark">N</span>
-          <span><strong>NIVESH</strong><small>TRADING TERMINAL</small></span>
+        <a className="auth-brand" href="/" aria-label="Voice Trades home">
+          <img className="auth-brand-mark" src="/voice-trades-mark.svg" alt="" />
+          <span><strong>VOICE TRADES</strong><small>MARKET WORKSPACE</small></span>
         </a>
         <label className="auth-theme-control">
           <span aria-hidden="true">{theme === "light" ? "☼" : "☾"}</span>
@@ -198,11 +198,11 @@ export default function DemoAuth({ theme, error: sessionError, onThemeChange, on
           </form>
 
           {mode === "reset" && <button className="auth-back-button" type="button" onClick={() => switchMode("signin")}>← Back to sign in</button>}
-          {mode === "signin" && <p className="auth-switch-prompt">New to Nivesh? <button type="button" onClick={() => switchMode("signup")}>Create a demo profile</button></p>}
+          {mode === "signin" && <p className="auth-switch-prompt">New to Voice Trades? <button type="button" onClick={() => switchMode("signup")}>Create a demo profile</button></p>}
           <div className="auth-security-note"><span>◇</span><p><strong>Demo authentication only.</strong> Any valid email and 8+ character password opens a local preview; credentials are not verified or sent to a server.</p></div>
         </div>
       </section>
-      <footer className="auth-footer"><span>© NIVESH · PAPER TRADING PREVIEW</span><span>SIMULATED DATA · NO LIVE ORDERS</span></footer>
+      <footer className="auth-footer"><span>VOICE TRADES · PAPER TRADING PREVIEW</span><span>SIMULATED DATA · NO LIVE ORDERS</span></footer>
     </main>
   );
 }

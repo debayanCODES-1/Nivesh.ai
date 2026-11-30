@@ -320,7 +320,7 @@ export default function VoiceConsole() {
       <header className="topbar">
         <div>
           <div className="eyebrow">VOICE SIGNAL WORKSPACE</div>
-          <h1>voice_trades</h1>
+          <h1>Voice Trades</h1>
         </div>
         <div className="mode-pill">PAPER MODE</div>
       </header>

@@ -1,8 +1,16 @@
 {
-  "name": "voice_trades",
-  "short_name": "voice_trades",
+  "name": "Voice Trades",
+  "short_name": "Voice Trades",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#101820",
-  "theme_color": "#101820"
+  "background_color": "#111817",
+  "theme_color": "#111817",
+  "icons": [
+    {
+      "src": "/voice-trades-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
 }

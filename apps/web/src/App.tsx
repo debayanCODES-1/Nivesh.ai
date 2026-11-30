@@ -375,7 +375,7 @@ function App() {
 
   useEffect(() => {
     const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    themeColor?.setAttribute("content", resolvedTheme === "light" ? "#f3f5fc" : "#0b0e11");
+    themeColor?.setAttribute("content", resolvedTheme === "light" ? "#f4f6f3" : "#111817");
   }, [resolvedTheme]);
 
   useEffect(() => {
@@ -426,7 +426,7 @@ function App() {
       if (closed) return;
       const endpoint = websocketEndpoint();
       if (!endpoint) {
-        setSocketState("backend not configured");
+        setSocketState("demo mode");
         return;
       }
       socket = new WebSocket(endpoint);
@@ -1369,8 +1369,8 @@ function App() {
     <div className="terminal-shell" data-theme={resolvedTheme}>
       <aside className="sidebar">
         <div className="brand-lockup">
-          <div className="brand-mark">N</div>
-          <div><strong>NIVESH</strong><small>TRADING TERMINAL</small></div>
+          <img className="brand-mark-image" src="/voice-trades-mark.svg" alt="" />
+          <div><strong>VOICE TRADES</strong><small>MARKET WORKSPACE</small></div>
         </div>
         <div className="sidebar-label">WORKSPACE</div>
         <nav className="side-nav" aria-label="Main navigation">
@@ -1474,11 +1474,11 @@ function App() {
         {assistantOpen ? "×" : "✦"}
       </button>
       {assistantOpen && (
-        <aside className="assistant-panel voice-assistant" role="dialog" aria-label="Nivesh voice assistant">
+        <aside className="assistant-panel voice-assistant" role="dialog" aria-label="Voice Trades assistant">
           <header className="assistant-header">
             <div className="assistant-avatar">✦</div>
             <div>
-              <strong>Nivesh voice</strong>
+              <strong>Voice Trades</strong>
               <small>{health?.assistant_enabled ? "Voice chat · product help" : "Voice chat · demo mode"}</small>
             </div>
             <button className="assistant-close" aria-label="Close assistant" onClick={() => { window.speechSynthesis?.cancel(); setAssistantOpen(false); }}>×</button>
@@ -1545,7 +1545,7 @@ function App() {
           <form className="assistant-compose" onSubmit={submitAssistantMessage}>
             <input
               ref={assistantInputRef}
-              aria-label="Message Nivesh voice assistant"
+              aria-label="Message Voice Trades assistant"
               placeholder={assistantSending ? "Assistant is responding…" : "Ask, or request a demo trade…"}
               value={assistantDraft}
               onChange={(event) => setAssistantDraft(event.target.value)}
