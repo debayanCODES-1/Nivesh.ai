@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="430" viewBox="0 0 1200 430" fill="none">
+  <defs>
+    <linearGradient id="backdrop" x1="78" y1="24" x2="1094" y2="430" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#11172C"/>
+      <stop offset=".52" stop-color="#17172B"/>
+      <stop offset="1" stop-color="#102629"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="326" y1="105" x2="972" y2="372" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A981FF"/>
+      <stop offset=".47" stop-color="#5EE7E0"/>
+      <stop offset="1" stop-color="#FFB95D"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="390" y1="116" x2="861" y2="322" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#202343"/>
+      <stop offset="1" stop-color="#15363B"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="530" y1="217" x2="795" y2="217" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#B18CFF"/>
+      <stop offset=".5" stop-color="#67E7E1"/>
+      <stop offset="1" stop-color="#FFC365"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="matrix(388 0 0 202 678 215)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#36DCCB" stop-opacity=".19"/>
+      <stop offset="1" stop-color="#36DCCB" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="277" y="46" width="718" height="360" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feColorMatrix in="SourceAlpha" result="hardAlpha" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0"/>
+      <feOffset dy="18"/>
+      <feGaussianBlur stdDeviation="18"/>
+      <feComposite in2="hardAlpha" operator="out"/>
+      <feColorMatrix values="0 0 0 0 0.02 0 0 0 0 0.02 0 0 0 0 0.07 0 0 0 .58 0"/>
+      <feBlend in2="BackgroundImageFix" result="effect1_dropShadow"/>
+      <feBlend in="SourceGraphic" in2="effect1_dropShadow" result="shape"/>
+    </filter>
+  </defs>
+  <rect width="1200" height="430" rx="26" fill="url(#backdrop)"/>
+  <rect width="1200" height="430" rx="26" fill="url(#glow)"/>
+  <circle cx="1052" cy="66" r="130" fill="#6F4ED6" fill-opacity=".08"/>
+  <circle cx="190" cy="388" r="168" fill="#FFAD55" fill-opacity=".055"/>
+  <path d="M0 335 1200 188v242H0V335Z" fill="#080C1B" fill-opacity=".22"/>
+  <path d="m0 338 1200-146" stroke="#90A3D2" stroke-opacity=".09"/>
+  <path d="m0 374 1200-146" stroke="#90A3D2" stroke-opacity=".06"/>
+  <g opacity=".7">
+    <path d="m89 99 23-13 22 13v27l-22 13-23-13V99Z" stroke="#9D88FF" stroke-opacity=".65"/>
+    <path d="m1024 294 17-10 18 10v20l-18 10-17-10v-20Z" stroke="#6CE7DB" stroke-opacity=".7"/>
+    <circle cx="1040" cy="99" r="3" fill="#FFC56B"/>
+    <circle cx="170" cy="282" r="3" fill="#69E6D7"/>
+    <circle cx="957" cy="110" r="2" fill="#B694FF"/>
+  </g>
+  <g filter="url(#shadow)">
+    <path d="m334 109 428-66 290 96-433 76-285-106Z" fill="#302A55" stroke="url(#edge)" stroke-width="2"/>
+    <path d="m334 109 285 106v147L334 251V109Z" fill="#292749" stroke="#8268CE" stroke-opacity=".8" stroke-width="2"/>
+    <path d="m619 215 433-76v146l-433 77V215Z" fill="#14373A" stroke="#57D8CA" stroke-opacity=".8" stroke-width="2"/>
+    <path d="m355 130 407-65 246 82-407 72-246-89Z" fill="url(#screen)" stroke="#A895FF" stroke-opacity=".7" stroke-width="2"/>
+    <path d="m601 219 407-72v101l-407 73V219Z" fill="#112D32" fill-opacity=".94"/>
+    <path d="m355 130 246 89v102l-246-91V130Z" fill="#20213F"/>
+    <path d="m355 232 246 89v32l-246-91v-30Z" fill="#171B36"/>
+    <path d="m601 321 407-73v31l-407 74v-32Z" fill="#0F252B"/>
+    <path d="m377 153 38-6 34 12-38 7-34-13Z" fill="#A987FF"/>
+    <path d="m433 173 24-4 32 12-24 4-32-12Z" fill="#66E4DC" fill-opacity=".9"/>
+    <path d="m483 191 17-3 31 12-17 3-31-12Z" fill="#FFBF65"/>
+    <path d="m378 181 16-3 58 21-16 3-58-21Z" fill="#626EAD"/>
+    <path d="m382 206 13-3 43 15-13 3-43-15Z" fill="#A987FF" fill-opacity=".72"/>
+    <path d="m655 250 21-4v-16l-21 4v16Zm37-7 21-4v-32l-21 4v32Zm37-7 21-4v-48l-21 4v48Zm37-7 21-4v-62l-21 4v62Zm37-7 21-4v-39l-21 4v39Zm37-7 21-4v-57l-21 4v57Zm37-7 21-4v-74l-21 4v74Zm37-7 21-4v-39l-21 4v39Z" fill="#213D4A" stroke="#6AE2D8" stroke-opacity=".28"/>
+    <path d="m652 275 47-18 35 12 38-34 34 9 44-50 37 13 47-55 51 9" stroke="url(#wave)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="m652 284 47-17 35 10 38-23 34 7 44-37 37 10 47-40 51 5" stroke="#FFF" stroke-opacity=".18" stroke-width="1.5" stroke-linecap="round"/>
+    <circle cx="935" cy="204" r="5" fill="#FFD078" stroke="#15363B" stroke-width="3"/>
+    <path d="m786 108 50-9 24 8-50 9-24-8Z" fill="#171832" stroke="#B292FF" stroke-opacity=".6"/>
+    <circle cx="800" cy="108" r="3" fill="#A885FF"/>
+    <circle cx="811" cy="106" r="3" fill="#62E1D8"/>
+    <circle cx="822" cy="104" r="3" fill="#FFC16A"/>
+    <path d="m798 121 74-13 54 18-74 13-54-18Z" fill="#1B2A40" stroke="#70DCD4" stroke-opacity=".5"/>
+    <path d="m814 124 35-6 21 7-35 6-21-7Z" fill="#72E4D9"/>
+    <path d="m864 121 34-6 18 6-34 6-18-6Z" fill="#A98AFF"/>
+  </g>
+  <g font-family="Inter,Segoe UI,Arial,sans-serif">
+    <text x="69" y="192" fill="#FFFFFF" font-size="38" font-weight="750" letter-spacing="1.8">VOICE TRADES</text>
+    <text x="72" y="226" fill="#C5C9E2" font-size="15" letter-spacing="2">A VOICE-POWERED PAPER WORKSPACE</text>
+    <path d="M72 250h35" stroke="#63E1D6" stroke-width="3" stroke-linecap="round"/>
+    <text x="72" y="282" fill="#E8E9F6" font-size="13">Listen. Structure. Review.</text>
+    <text x="72" y="304" fill="#AEB4D0" font-size="12">Confirm only simulated trades.</text>
+    <rect x="72" y="327" width="123" height="27" rx="13.5" fill="#242445" stroke="#8370D4" stroke-opacity=".65"/>
+    <circle cx="88" cy="340.5" r="4" fill="#6DE4D9"/>
+    <text x="100" y="344" fill="#DBD8FF" font-size="10" font-weight="650" letter-spacing=".8">PAPER MODE</text>
+  </g>
+  <g font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" font-weight="650" letter-spacing=".5">
+    <rect x="781" y="347" width="93" height="25" rx="12.5" fill="#282247" stroke="#A68AFF" stroke-opacity=".6"/>
+    <text x="797" y="363" fill="#DED4FF">VOICE IN</text>
+    <path d="M879 359h22" stroke="#69DFD6" stroke-width="1.5"/>
+    <path d="m897 355 5 4-5 4" stroke="#69DFD6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="908" y="347" width="112" height="25" rx="12.5" fill="#19383A" stroke="#5DD8CD" stroke-opacity=".65"/>
+    <text x="925" y="363" fill="#B9F5E9">REVIEW</text>
+    <path d="M1025 359h19" stroke="#FFC366" stroke-width="1.5"/>
+    <path d="m1040 355 5 4-5 4" stroke="#FFC366" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="1051" y="347" width="91" height="25" rx="12.5" fill="#49331D" stroke="#FFC366" stroke-opacity=".65"/>
+    <text x="1067" y="363" fill="#FFE0A6">CONFIRM</text>
+  </g>
+  <text x="1117" y="409" fill="#A7AEC8" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="9" letter-spacing="1.4" text-anchor="end">VOICE TRADES · INTERACTIVE PROJECT GUIDE</text>
+</svg>
