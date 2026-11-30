@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { apiRequestUrl, websocketEndpoint } from "./api";
+import { apiRequest, websocketEndpoint } from "./api";
 
 type Signal = {
   instrument_text: string;
@@ -60,19 +60,6 @@ declare global {
   }
 }
 
-const api = async (path: string, init?: RequestInit) => {
-  const response = await fetch(apiRequestUrl(path), {
-    ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers }
-  });
-  const data = await response.json();
-  if (!response.ok) {
-    const detail = typeof data.detail === "string" ? data.detail : data.detail?.message;
-    throw new Error(detail ?? `Request failed (${response.status})`);
-  }
-  return data;
-};
-
 function cue(success: boolean) {
   if ("vibrate" in navigator) navigator.vibrate(success ? [40, 30, 40] : 100);
   try {
@@ -101,7 +88,7 @@ export default function VoiceConsole() {
 
   const refreshSignals = useCallback(async () => {
     try {
-      const current = await api("/api/signals");
+      const current = await apiRequest<Card[]>("/api/signals");
       setCards(current);
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : "Could not load signal cards.");
@@ -143,7 +130,7 @@ export default function VoiceConsole() {
   const startStream = async () => {
     setError("");
     try {
-      const response = await api("/api/streams/youtube", {
+      const response = await apiRequest<{ status: string }>("/api/streams/youtube", {
         method: "POST",
         body: JSON.stringify({ url: streamUrl })
       });
@@ -193,7 +180,7 @@ export default function VoiceConsole() {
     setVoiceOrderStatus("Listening for an order request…");
     listenForSpeech((transcript) => {
       setVoiceOrderStatus(`Processing your words: “${transcript}”`);
-      void api("/api/transcripts", {
+      void apiRequest<{ type?: string; card?: Card }>("/api/transcripts", {
         method: "POST",
         body: JSON.stringify({
           text: transcript,
@@ -222,7 +209,7 @@ export default function VoiceConsole() {
   const setKillSwitch = async () => {
     setError("");
     try {
-      const response = await api("/api/kill-switch", {
+      const response = await apiRequest<{ active: boolean }>("/api/kill-switch", {
         method: "POST",
         body: JSON.stringify({ active: !killActive, user_id: "local-user" })
       });
@@ -241,7 +228,7 @@ export default function VoiceConsole() {
     if (edit?.quantity && Number(edit.quantity) !== card.signal.quantity_lots) changes.quantity_lots = Number(edit.quantity);
     setError("");
     try {
-      const result = await api(`/api/signals/${card.card_id}/confirm`, {
+      const result = await apiRequest<{ status: string }>(`/api/signals/${card.card_id}/confirm`, {
         method: "POST",
         body: JSON.stringify({ confirm: true, user_id: "local-user", edits: changes })
       });
@@ -255,7 +242,7 @@ export default function VoiceConsole() {
 
   const reject = async (card: Card) => {
     try {
-      await api(`/api/signals/${card.card_id}/confirm`, {
+      await apiRequest(`/api/signals/${card.card_id}/confirm`, {
         method: "POST",
         body: JSON.stringify({ confirm: false, user_id: "local-user" })
       });

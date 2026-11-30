@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import VoiceConsole from "./VoiceConsole";
-import { apiRequestUrl, websocketEndpoint } from "./api";
+import { apiRequest, websocketEndpoint } from "./api";
 
 type MarketIndex = {
   symbol: string;
@@ -216,26 +216,12 @@ function localAssistantReply(message: string, assistantStatus: TerminalHealth["a
     return "Charts and market snapshots in this demo use synthetic fixtures unless a source is explicitly identified. Check the source and freshness labels before relying on a value.";
   }
   if (query.includes("risk") || query.includes("setting")) {
-    return "Risk limits are available on the Settings page. In this demo they are held in server memory and reset when the server restarts.";
+    return "Risk limits are available on the Settings page. Demo changes are temporary and reset when this browser session or the demo server restarts.";
   }
   if (assistantStatus === "auth_required") {
     return "AI chat is disabled until authenticated sessions are implemented. No message was sent to an AI provider.";
   }
   return "The AI assistant provider is not configured in this environment, so I can only answer basic product-help questions here. I can't provide buy/sell recommendations.";
-}
-
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(apiRequestUrl(path), {
-    ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
-  });
-  const data = await response.json();
-  if (!response.ok) {
-    const detail =
-      typeof data.detail === "string" ? data.detail : data.detail?.message;
-    throw new Error(detail ?? `Request failed (${response.status})`);
-  }
-  return data as T;
 }
 
 function money(value: number | null | undefined): string {
@@ -352,9 +338,9 @@ function App() {
   const refresh = useCallback(async () => {
     try {
       const [nextOverview, nextSettings, nextHealth] = await Promise.all([
-        api<TerminalOverview>("/api/terminal/overview"),
-        api<TerminalSettings>("/api/terminal/settings"),
-        api<TerminalHealth>("/api/terminal/health"),
+        apiRequest<TerminalOverview>("/api/terminal/overview"),
+        apiRequest<TerminalSettings>("/api/terminal/settings"),
+        apiRequest<TerminalHealth>("/api/terminal/health"),
       ]);
       setOverview(nextOverview);
       if (!settingsDirty) setSettingsDraft(nextSettings);
@@ -441,7 +427,7 @@ function App() {
     }
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      void api<{ instruments: SearchInstrument[] }>(
+      void apiRequest<{ instruments: SearchInstrument[] }>(
         `/api/terminal/instruments?q=${encodeURIComponent(query)}`,
       )
         .then((result) => {
@@ -465,7 +451,7 @@ function App() {
 
   useEffect(() => {
     if (activePage !== "charts") return;
-    void api<{ source: string; candles: Candle[] }>(
+    void apiRequest<{ source: string; candles: Candle[] }>(
       `/api/terminal/candles?symbol=${encodeURIComponent(selectedSymbol)}&limit=72`,
     )
       .then((result) => {
@@ -483,7 +469,7 @@ function App() {
     let cancelled = false;
     setInstrumentDetail(null);
     setInstrumentLoading(true);
-    void api<InstrumentDetail>(`/api/terminal/instruments/${encodeURIComponent(selectedSymbol)}`)
+    void apiRequest<InstrumentDetail>(`/api/terminal/instruments/${encodeURIComponent(selectedSymbol)}`)
       .then((result) => {
         if (!cancelled) setInstrumentDetail(result);
       })
@@ -504,7 +490,7 @@ function App() {
     let cancelled = false;
     setOptionChain(null);
     setOptionChainLoading(true);
-    void api<OptionChain>(`/api/terminal/derivatives?underlying=${encodeURIComponent(optionUnderlying)}`)
+    void apiRequest<OptionChain>(`/api/terminal/derivatives?underlying=${encodeURIComponent(optionUnderlying)}`)
       .then((result) => {
         if (!cancelled) setOptionChain(result);
       })
@@ -522,14 +508,14 @@ function App() {
 
   useEffect(() => {
     if (activePage !== "journal") return;
-    void api<{ entries: JournalEntry[] }>("/api/terminal/journal")
+    void apiRequest<{ entries: JournalEntry[] }>("/api/terminal/journal")
       .then((result) => setJournalEntries(result.entries))
       .catch((issue: unknown) => setError(issue instanceof Error ? issue.message : "Could not load journal entries."));
   }, [activePage]);
 
   useEffect(() => {
     if (activePage !== "reports") return;
-    void api<ReportSummary>("/api/terminal/reports/summary")
+    void apiRequest<ReportSummary>("/api/terminal/reports/summary")
       .then(setReportSummary)
       .catch((issue: unknown) => setError(issue instanceof Error ? issue.message : "Could not load report summary."));
   }, [activePage]);
@@ -544,7 +530,7 @@ function App() {
     if (!normalized) return;
     setBusy(true);
     try {
-      const next = await api<Security[]>("/api/terminal/watchlist", {
+      const next = await apiRequest<Security[]>("/api/terminal/watchlist", {
         method: "POST",
         body: JSON.stringify({ symbol: normalized }),
       });
@@ -562,7 +548,7 @@ function App() {
 
   const removeWatchlistSymbol = async (symbol: string) => {
     try {
-      const next = await api<Security[]>(
+      const next = await apiRequest<Security[]>(
         `/api/terminal/watchlist/${encodeURIComponent(symbol)}`,
         { method: "DELETE" },
       );
@@ -576,7 +562,7 @@ function App() {
     if (!settingsDraft) return;
     setBusy(true);
     try {
-      const next = await api<TerminalSettings>("/api/terminal/settings", {
+      const next = await apiRequest<TerminalSettings>("/api/terminal/settings", {
         method: "PATCH",
         body: JSON.stringify({
           max_loss_per_trade: settingsDraft.max_loss_per_trade,
@@ -602,7 +588,7 @@ function App() {
     setJournalSaving(true);
     setError("");
     try {
-      const result = await api<{ entry: JournalEntry }>("/api/terminal/journal", {
+      const result = await apiRequest<{ entry: JournalEntry }>("/api/terminal/journal", {
         method: "POST",
         body: JSON.stringify({
           title: journalTitle,
@@ -654,7 +640,7 @@ function App() {
     }
     setAssistantSending(true);
     try {
-      const result = await api<{ answer: string }>("/api/assistant/chat", {
+      const result = await apiRequest<{ answer: string }>("/api/assistant/chat", {
         method: "POST",
         body: JSON.stringify({ message }),
       });
@@ -910,7 +896,7 @@ function App() {
     <>
       <section className="panel journal-panel">
         <PanelHeading title="Trade journal" action={<span className="data-chip">LOCAL DEMO</span>} />
-        <p className="panel-description">Add private reflections or notes. Demo entries live in server memory and reset when it restarts.</p>
+        <p className="panel-description">Add private reflections or notes. Demo entries are temporary and reset when this browser session or the demo server restarts.</p>
         <form className="journal-form" onSubmit={(event) => void saveJournalEntry(event)}>
           <label>Entry title<input required maxLength={120} value={journalTitle} onChange={(event) => setJournalTitle(event.target.value)} placeholder="What would you like to remember?" /></label>
           <label>Notes<textarea required maxLength={2000} rows={4} value={journalNote} onChange={(event) => setJournalNote(event.target.value)} placeholder="Record your own context or process notes." /></label>
@@ -995,7 +981,7 @@ function App() {
         onSelect={(symbol) => { setSelectedSymbol(symbol); setActivePage("charts"); }}
         onRemove={(symbol) => void removeWatchlistSymbol(symbol)}
       />
-      <p className="panel-footnote">This demo watchlist is held in server memory and resets when the server restarts.</p>
+      <p className="panel-footnote">Demo watchlist changes are temporary and reset when this browser session or the demo server restarts.</p>
     </section>
   );
 
@@ -1154,7 +1140,7 @@ function App() {
   const renderSettings = () => settingsDraft && (
     <section className="panel settings-panel">
       <PanelHeading title="Risk and display settings" action={<span className="mode-chip">DEMO PROFILE</span>} />
-      <p className="panel-description">These limits are held in memory for this demo process. They are not yet persisted to a user account.</p>
+      <p className="panel-description">Demo changes are held temporarily in memory. They are not persisted to a user account and reset when this browser session or the demo server restarts.</p>
       <div className="settings-grid">
         <NumberSetting label="Maximum loss per trade" value={settingsDraft.max_loss_per_trade} onChange={(value) => updateSettingsDraft("max_loss_per_trade", value)} />
         <NumberSetting label="Maximum loss per day" value={settingsDraft.max_loss_per_day} onChange={(value) => updateSettingsDraft("max_loss_per_day", value)} />
