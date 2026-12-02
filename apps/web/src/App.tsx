@@ -1449,7 +1449,28 @@ function App() {
             <div className="page-heading-meta"><span className="data-chip">SIMULATED DATA</span><span className="last-updated">{overview ? `Updated ${new Date(overview.market.generated_at).toLocaleTimeString()}` : "Connecting…"}</span></div>
           </div>
 
-          {error && <div className="api-notice" role="status"><span>!</span><div><strong>API notice</strong><p>{error}</p></div><button aria-label="Dismiss notice" onClick={() => setError("")}>×</button></div>}
+          {activePage === "overview" && <section className="dashboard-welcome" aria-label="Voice-first trading workspace">
+            <div className="welcome-copy">
+              <span className="welcome-kicker"><span className="welcome-kicker-dot" /> A MORE THOUGHTFUL WAY TO TRADE</span>
+              <h2>Listen first.<br /><span>Decide with clarity.</span></h2>
+              <p>Explore the market, talk through an idea, and review every paper-trade detail before anything happens.</p>
+              <div className="welcome-actions">
+                <button className="welcome-primary" onClick={() => setActivePage("voice")}>Open voice console <span aria-hidden="true">→</span></button>
+                <button className="welcome-secondary" onClick={() => setActivePage("markets")}>Explore markets</button>
+              </div>
+            </div>
+            <div className="welcome-aside" aria-label="How the workspace works">
+              <div className="welcome-orb" aria-hidden="true"><span>VT</span></div>
+              <div className="welcome-steps">
+                <div><span>01</span><p><strong>Find your signal</strong><small>Start with market context</small></p></div>
+                <div><span>02</span><p><strong>Speak naturally</strong><small>Review a paper-only idea</small></p></div>
+                <div><span>03</span><p><strong>Stay in control</strong><small>Confirm every simulation</small></p></div>
+              </div>
+              <div className="welcome-safety"><span aria-hidden="true">◇</span> Synthetic data · No live orders</div>
+            </div>
+          </section>}
+
+          {error && <div className="api-notice" role="status"><span aria-hidden="true">!</span><div><strong>Market data unavailable</strong><p>Check the service connection, then refresh to try again.</p><details className="api-notice-details"><summary>Technical details</summary><code>{error}</code></details></div><button aria-label="Dismiss notice" onClick={() => setError("")}>×</button></div>}
           {health?.market_feed_enabled && <div className="feed-notice"><strong>Dhan feed: {health.market_data}</strong><span>Dashboard index cards remain simulated; Dhan quotes are available only for configured security IDs.</span></div>}
 
           {activePage === "watchlist" && (
@@ -1471,7 +1492,12 @@ function App() {
           setAssistantOpen((open) => !open);
         }}
       >
-        {assistantOpen ? "×" : "✦"}
+        {assistantOpen ? "×" : (
+          <svg className="assistant-launcher-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="9" y="2.75" width="6" height="12" rx="3" />
+            <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8" />
+          </svg>
+        )}
       </button>
       {assistantOpen && (
         <aside className="assistant-panel voice-assistant" role="dialog" aria-label="Voice Trades assistant">
